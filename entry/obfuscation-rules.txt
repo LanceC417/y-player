@@ -1,0 +1,8 @@
+# 混淆规则（release 构建启用）
+# 保留日志与枚举名称，便于真机排查；其余按默认混淆。
+-keep
+YLogger
+SortMode
+DockTab
+MiniWindowState
+MediaKind

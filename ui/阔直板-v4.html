@@ -1,0 +1,770 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Y播放器 · 阔直板 UI v4 · 首页 + 胶囊导航 + 设置</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: #0D0D0F; color: #EDEDEF;
+    font-family: -apple-system, "HarmonyOS Sans", "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .board { max-width: 1280px; margin: 0 auto; padding: 44px 32px 72px; }
+  .eyebrow { font-size: 12px; letter-spacing: .22em; color: #FFB800; margin: 0 0 10px; }
+  h1 { font-size: 26px; font-weight: 500; margin: 0 0 8px; }
+  .meta { font-size: 13px; color: #8A8C94; margin: 0; line-height: 1.7; }
+  .concept { font-size: 15px; color: #D8D9DD; margin: 20px 0 0; line-height: 1.75; }
+  .concept b { color: #FFB800; font-weight: 500; }
+  .sources { margin-top: 22px; padding: 16px 0 0; border-top: 1px solid #26272C; font-size: 12.5px; color: #8F9199; line-height: 1.9; }
+  .sources b { color: #C9CACF; font-weight: 500; }
+
+  /* ===== 设备框 ===== */
+  .frame {
+    position: relative; width: 100%; max-width: 760px; margin: 34px auto 0;
+    container-type: inline-size; background: #070709; border: 1px solid #26272C;
+    border-radius: 22px; overflow: hidden; aspect-ratio: 744 / 440;
+    font-size: clamp(10px, 1.95cqw, 15px); box-shadow: 0 24px 60px rgba(0,0,0,.45);
+  }
+  .screen { position: absolute; inset: 0; display: none; flex-direction: column; }
+  .screen.on { display: flex; }
+
+  /* ===== 顶部栏 ===== */
+  .topbar { height: 3.6em; flex: none; display: flex; align-items: center; gap: .7em; padding: 0 1.2em; border-bottom: 1px solid #1C1D22; z-index: 3; }
+  .logo { font-size: 1em; letter-spacing: .22em; color: #F2F2F3; display: flex; align-items: center; }
+  .logo i { display: inline-block; width: 2px; height: .9em; background: #FFB800; margin-right: .55em; }
+  .crumb { font-size: .78em; color: #74767E; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .crumb b { color: #C9CACF; font-weight: 500; }
+  .spacer { margin-left: auto; }
+  .tbtn { width: 2.3em; height: 2.3em; flex: none; border-radius: 50%; border: 1px solid #2E2F35; background: none; color: #C9CACF; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+  .tbtn:hover { border-color: #FFB800; color: #FFB800; }
+  .tbtn svg { width: 1.1em; height: 1.1em; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .tbtn.active { border-color: #FFB800; color: #FFB800; }
+
+  /* ===== 列表/宫格切换工具条 ===== */
+  .toolbar { height: 3em; flex: none; display: flex; align-items: center; gap: .6em; padding: 0 1.2em; border-bottom: 1px solid #1C1D22; position: relative; z-index: 3; }
+  .toolbar .label { font-size: .82em; color: #8A8C94; }
+  .toolbar .count { font-size: .78em; color: #62646B; }
+  .toolbar .spacer { margin-left: auto; }
+  .seg { display: flex; border: 1px solid #2E2F35; border-radius: 9px; overflow: hidden; }
+  .seg button { width: 2.3em; height: 2.2em; background: none; border: none; color: #9A9CA4; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+  .seg button svg { width: 1.05em; height: 1.05em; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .seg button.on { background: #FFB800; color: #0D0D0F; }
+  .sortbtn { display: flex; align-items: center; gap: .35em; height: 2.2em; padding: 0 .8em; border: 1px solid #2E2F35; border-radius: 9px; background: none; color: #C9CACF; font-size: .8em; cursor: pointer; font-family: inherit; white-space: nowrap; flex: none; }
+  .sortbtn span { white-space: nowrap; }
+  .sortbtn:hover { border-color: #FFB800; color: #FFB800; }
+
+  /* ===== 排序弹层 ===== */
+  .sortmenu { position: absolute; top: 3.2em; right: 1.2em; width: 9.6em; background: #1A1B20; border: 1px solid #2E2F35; border-radius: 12px; padding: .4em; z-index: 20; display: none; }
+  .sortmenu.on { display: block; }
+  .sortmenu button { width: 100%; text-align: left; background: none; border: none; color: #C9CACF; font-size: .82em; padding: .62em .7em; cursor: pointer; border-radius: 7px; display: flex; align-items: center; justify-content: space-between; font-family: inherit; }
+  .sortmenu button:hover { background: rgba(255,184,0,.12); color: #FFB800; }
+  .sortmenu button.on { color: #FFB800; }
+  .sortmenu button .ck { color: #FFB800; }
+
+  /* ===== 滚动区 ===== */
+  .scroll { flex: 1; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #35363C transparent; }
+  .scroll::-webkit-scrollbar { width: 4px; }
+  .scroll::-webkit-scrollbar-thumb { background: #35363C; }
+
+  /* ===== 列表行 ===== */
+  .row { position: relative; display: flex; align-items: center; gap: .9em; padding: .72em 1.2em; border-top: 1px solid #16171B; cursor: pointer; }
+  .row:first-child { border-top: none; }
+  .row:hover { background: rgba(255,255,255,.035); }
+  .ic { width: 2.1em; height: 2.1em; flex: none; border-radius: 8px; display: flex; align-items: center; justify-content: center; }
+  .ic.folder { background: rgba(255,184,0,.14); color: #FFB800; }
+  .ic.file { background: rgba(255,255,255,.06); color: #9A9CA4; }
+  .ic svg { width: 1.2em; height: 1.2em; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .ic.add { background: rgba(255,184,0,.12); color: #FFB800; border: 1px dashed #FFB800; }
+  .body { flex: 1; min-width: 0; }
+  .nm { font-size: .95em; color: #D8D9DD; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ds { font-size: .74em; color: #62646B; margin-top: .18em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .meta-r { font-size: .76em; color: #74767E; flex: none; font-variant-numeric: tabular-nums; text-align: right; }
+  .pg { font-size: .72em; color: #FFB800; flex: none; width: 3.6em; text-align: right; }
+  .row.on::before { content: ""; position: absolute; left: 0; top: .5em; bottom: .5em; width: 2px; background: #FFB800; }
+  .row.add .nm { color: #FFB800; }
+
+  /* ===== 宫格 ===== */
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: .9em; padding: 1.1em 1.2em; }
+  .tile { cursor: pointer; }
+  .tile .thumb { aspect-ratio: 16/10; background: #121319; border: 1px solid #1C1D22; border-radius: 10px; display: flex; align-items: center; justify-content: center; position: relative; overflow: hidden; }
+  .tile .thumb svg { width: 1.6em; height: 1.6em; fill: none; stroke: #6E7078; stroke-width: 1.5; }
+  .tile.add .thumb { border: 1px dashed #FFB800; }
+  .tile .cap { font-size: .76em; color: #C9CACF; margin-top: .4em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tile .sub { font-size: .68em; color: #62646B; }
+  .tile .badge { position: absolute; left: .5em; bottom: .5em; font-size: .62em; color: #FFB800; background: rgba(0,0,0,.55); padding: .1em .45em; border-radius: 5px; }
+
+  /* ===== 胶囊 Dock（模拟原生 systemMaterial 沉浸光感） ===== */
+  .dock {
+    position: absolute; left: 50%; bottom: 1em; transform: translateX(-50%);
+    height: 3.6em; display: flex; align-items: center; gap: .2em; padding: 0 .55em;
+    background:
+      linear-gradient(180deg, rgba(255,255,255,.12), rgba(255,255,255,0) 45%),
+      rgba(20,21,26,.55);
+    backdrop-filter: blur(24px) saturate(1.7) brightness(1.06);
+    -webkit-backdrop-filter: blur(24px) saturate(1.7) brightness(1.06);
+    border: 1px solid rgba(255,255,255,.18);
+    border-radius: 28px; z-index: 30;
+    box-shadow: 0 10px 30px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.22);
+  }
+  .dock button {
+    position: relative; flex: 1; height: 100%; min-width: 3.5em; background: none; border: none; cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: #9A9CA4;
+    transition: color .18s ease;
+  }
+  .dock button svg { width: 1.5em; height: 1.5em; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; transition: transform .25s cubic-bezier(.2,.8,.2,1); }
+  .dock button span { font-size: .72em; font-weight: 500; letter-spacing: .02em; }
+  .dock button.on { color: #FFB800; }
+  .dock button.on svg { transform: translateY(-1px) scale(1.08); }
+  /* 切换光效：选中项背后光晕，每次切换播放一次 */
+  .dock button::after {
+    content: ""; position: absolute; left: 50%; top: 47%; width: 2.8em; height: 2.8em;
+    transform: translate(-50%,-50%) scale(.6); border-radius: 50%;
+    background: radial-gradient(circle, rgba(255,184,0,.42), rgba(255,184,0,0) 70%);
+    opacity: 0; pointer-events: none;
+  }
+  .dock button.pulse::after { animation: dockPulse .5s ease-out; }
+  @keyframes dockPulse {
+    0% { opacity: .9; transform: translate(-50%,-50%) scale(.5); }
+    100% { opacity: 0; transform: translate(-50%,-50%) scale(1.5); }
+  }
+
+  /* ===== 设置下拉浮层（替代「点击循环切换下一项」） ===== */
+  .pop {
+    position: absolute; z-index: 42; min-width: 9.4em;
+    background: #1A1B20; border: 1px solid #2E2F35; border-radius: 12px; padding: .4em;
+    box-shadow: 0 14px 36px rgba(0,0,0,.55); display: none; opacity: 0;
+    transform: translateY(-4px); transition: opacity .12s ease, transform .12s ease;
+  }
+  .pop.on { display: block; opacity: 1; transform: translateY(0); }
+  .pop button { width: 100%; text-align: left; background: none; border: none; color: #C9CACF; font-size: .82em; padding: .62em .7em; cursor: pointer; border-radius: 7px; display: flex; align-items: center; justify-content: space-between; font-family: inherit; gap: .6em; }
+  .pop button:hover { background: rgba(255,184,0,.12); color: #FFB800; }
+  .pop button.on { color: #FFB800; }
+  .pop button .ck { color: #FFB800; }
+
+  /* ===== 设置页（参考 HMTrans 分组卡片） ===== */
+  .set-scroll { flex: 1; overflow-y: auto; padding: 1em 1.1em 5em; scrollbar-width: thin; scrollbar-color: #35363C transparent; }
+  .set-scroll::-webkit-scrollbar { width: 4px; }
+  .set-scroll::-webkit-scrollbar-thumb { background: #35363C; }
+  .card { background: #15161A; border: 1px solid #24252B; border-radius: 18px; margin-bottom: 1em; overflow: hidden; }
+  .sec { margin-bottom: 1em; }
+  .seclabel { font-size: .7em; letter-spacing: .1em; color: #74767E; padding: .35em 1.1em .55em; }
+  .srow { display: flex; align-items: center; gap: .8em; padding: .9em 1.1em; min-height: 3.2em; border-top: 1px solid #1E1F24; cursor: pointer; }
+  .srow:first-of-type { border-top: none; }
+  .srow .txt { flex: 1; min-width: 0; font-size: .88em; color: #D8D9DD; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .desc { font-size: .76em; color: #74767E; margin-left: .6em; white-space: nowrap; }
+  .chev { color: #5F6169; font-size: 1.3em; line-height: 1; margin-left: .3em; }
+  .pagetitle { font-size: 1.15em; font-weight: 600; color: #F2F2F3; }
+  .pill-seg { display: flex; border: 1px solid #2E2F35; border-radius: 9px; overflow: hidden; }
+  .pill-seg button { background: none; border: none; color: #9A9CA4; font-size: .74em; padding: .42em .7em; cursor: pointer; font-family: inherit; }
+  .pill-seg button.on { background: #FFB800; color: #0D0D0F; }
+  .sw { width: 2.6em; height: 1.5em; border-radius: 1em; background: #2E2F35; position: relative; flex: none; cursor: pointer; transition: background .15s; }
+  .sw.on { background: #FFB800; }
+  .sw i { position: absolute; top: .18em; left: .2em; width: 1.14em; height: 1.14em; border-radius: 50%; background: #fff; transition: left .15s; }
+  .sw.on i { left: 1.26em; }
+  .stack { background: #121319; border: 1px solid #24252B; border-radius: 14px; padding: .9em 1.1em; font-size: .74em; color: #8A8C94; line-height: 1.7; margin-bottom: 1em; margin-top: .2em; }
+  .stack b { color: #C9CACF; font-weight: 500; }
+  .stack code { color: #FFB800; font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; }
+  .stack .tk { color: #FFB800; font-size: .94em; letter-spacing: .06em; margin-top: .85em; }
+  .stack .tk:first-child { margin-top: 0; }
+
+  /* ===== 播放页（复用 v3） ===== */
+  .film { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .shade { position: absolute; left: 0; right: 0; height: 22%; background: rgba(0,0,0,.34); z-index: 1; pointer-events: none; }
+  .shade.top { top: 0; } .shade.bot { bottom: 0; }
+  .overlay { position: absolute; inset: 0; z-index: 3; transition: opacity .2s ease; }
+  .overlay.hidden { opacity: 0; pointer-events: none; }
+  .bar { position: absolute; left: 0; right: 0; display: flex; align-items: center; padding: 0 1.35em; }
+  .bar.top { top: 0; height: 4.1em; gap: .9em; }
+  .bar.bottom { bottom: 0; height: 6.2em; flex-direction: column; justify-content: flex-end; padding-bottom: .9em; gap: .55em; }
+  .ttl { font-size: 1.05em; color: #F5F5F6; white-space: nowrap; }
+  .ttl span { color: #C7C8CD; margin-left: .5em; font-size: .92em; }
+  .acts { margin-left: auto; display: flex; align-items: center; gap: .65em; }
+  .glass { width: 2.45em; height: 2.45em; flex: none; border-radius: 50%; border: 1px solid rgba(255,255,255,.24); background: rgba(255,255,255,.14); backdrop-filter: blur(9px); -webkit-backdrop-filter: blur(9px); color: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
+  .glass svg { width: 1.15em; height: 1.15em; fill: none; stroke: #fff; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .clock { font-size: .78em; color: #C7C8CD; margin-left: .5em; }
+  .seek { width: 100%; display: flex; align-items: center; gap: .9em; font-size: .82em; color: #E4E5E8; }
+  .seek .t { width: 4.2em; flex: none; font-variant-numeric: tabular-nums; }
+  .seek .t.right { text-align: right; color: #C7C8CD; }
+  input[type=range] { -webkit-appearance: none; appearance: none; flex: 1; height: 1.6em; background: transparent; margin: 0; cursor: pointer; }
+  input[type=range]::-webkit-slider-runnable-track { height: 2px; background: rgba(255,255,255,.32); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: .95em; height: .95em; border-radius: 50%; background: #fff; margin-top: -.42em; border: none; }
+  .ctrls { width: 100%; display: flex; align-items: center; justify-content: space-between; }
+  .grp { display: flex; align-items: center; gap: 1.5em; }
+  .btn { background: none; border: none; color: #F0F0F2; font-size: .95em; padding: .3em 0; cursor: pointer; font-family: inherit; white-space: nowrap; }
+  .btn:hover { color: #FFB800; }
+  .ico { background: none; border: none; color: #fff; padding: .2em; cursor: pointer; display: flex; align-items: center; }
+  .ico svg { width: 1.35em; height: 1.35em; fill: #fff; }
+  .toast { position: absolute; left: 50%; top: 44%; transform: translate(-50%,-50%); z-index: 7; background: rgba(20,20,22,.62); border: 1px solid rgba(255,255,255,.14); color: #F2F2F3; font-size: .92em; letter-spacing: .04em; padding: .55em 1.1em; opacity: 0; transition: opacity .15s; pointer-events: none; white-space: nowrap; }
+  .toast.on { opacity: 1; }
+  .dim { position: absolute; inset: 0; z-index: 4; background: rgba(0,0,0,.42); }
+  .panel { position: absolute; top: 0; right: 0; bottom: 0; width: 42%; z-index: 5; background: rgba(12,12,15,.8); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-left: 1px solid rgba(255,255,255,.12); display: flex; flex-direction: column; }
+  .panel .ph { height: 3.6em; flex: none; display: flex; align-items: center; gap: .7em; padding: 0 1.1em; border-bottom: 1px solid rgba(255,255,255,.1); }
+  .panel .ph .t { font-size: 1em; color: #F2F2F3; }
+  .panel .plist { flex: 1; overflow-y: auto; padding: .5em 0; }
+  .pit { position: relative; padding: .7em 1.1em; border-bottom: 1px solid rgba(255,255,255,.06); cursor: pointer; }
+  .pit .h { display: flex; align-items: baseline; gap: .7em; }
+  .pit .no { font-size: .78em; color: #8A8C94; width: 3.6em; flex: none; }
+  .pit .nm { font-size: .92em; color: #D8D9DD; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pit .du { font-size: .74em; color: #8A8C94; font-variant-numeric: tabular-nums; }
+  .pit.on::before { content: ""; position: absolute; left: 0; top: .6em; bottom: .6em; width: 2px; background: #FFB800; }
+  .pit.on .nm { color: #F5F5F6; }
+
+  .notes { margin-top: 52px; border-top: 1px solid #26272C; padding-top: 24px; }
+  .notes h2 { font-size: 15px; font-weight: 500; margin: 0 0 14px; }
+  .notes ul { margin: 0 0 18px; padding-left: 18px; font-size: 13px; color: #9A9CA4; line-height: 2; }
+  .notes li b { color: #D8D9DD; font-weight: 500; }
+  .todo { padding: 14px 16px; border: 1px solid #35363C; font-size: 12.5px; color: #9A9CA4; line-height: 1.9; }
+  .todo b { color: #FFB800; font-weight: 500; }
+</style>
+</head>
+<body>
+<div class="board">
+  <p class="eyebrow">Y播放器 / UI STUDY 04</p>
+  <h1>打开软件 · 首页 + 悬浮胶囊导航 + 设置</h1>
+  <p class="meta">阔直板 Pura X View ｜ 744 × 440 vp ｜ 参考 HMTrans 视觉语言（沉浸光感胶囊 Dock、设置分组卡片）</p>
+  <p class="concept">打开软件直接进 <b>片库首页</b>：默认展示 <b>Download/YPlayer</b> 的内容，第一格是 <b>＋ 导入</b>；点文件夹进到具体文件、点文件直接进播放页。首页可在 <b>列表 / 宫格</b> 间切换，按 <b>名称（自然排序）正/倒序、类型、修改日期、导入日期</b> 排序。底部一条 <b>悬浮胶囊 Dock</b>（首页 / 收藏 / 最近 / 设置）贯穿全应用，设置页分组卡片、含主题与 <b>技术栈说明</b>。</p>
+
+  <div class="sources">
+    <b>设计来源（先于视觉决策）</b><br>
+    ① <b>HMTrans 视觉语言</b>：HdsTabs + barFloatingStyle + systemMaterialEffect(IMMERSIVE/EXQUISITE) 的<b>沉浸光感悬浮胶囊 Dock</b>；设置页<b>分组卡片</b>（圆角 22、半透明 surface、ToggleRow/ActionRow/NavigationRow、行间分割线）；蓝色强调色 + 极淡边框、零渐变。<br>
+    ② <b>主流本地视频 App</b>：VLC / nPlayer / 华为视频「本地」页的列表↔宫格切换、排序入口、文件夹钻取；腾讯视频 / B 站的底部胶囊导航。<br>
+    ③ <b>官方规范</b>：HarmonyOS《HdsTabs 沉浸光感》《设置页设计规范》《AVPlayer 基础播控实践》。<br>
+    ④ <b>心智模型</b>：找片扫名字、看片只剩画面、控件是临时的。<br>
+    <b>不依据功能清单倒推版式；符合直觉优先，不为特立独行改变用户习惯。</b>
+  </div>
+
+  <!-- ===================== 设备框 ===================== -->
+  <div class="frame" id="frame">
+
+    <!-- 首页 -->
+    <section class="screen on" id="scr-home">
+      <div class="topbar">
+        <span class="logo"><i></i>Y播放器</span>
+        <span class="crumb" id="homeCrumb">Download / <b>YPlayer</b></span>
+        <span class="spacer"></span>
+        <button class="tbtn" id="homeBack" style="display:none" title="返回"><svg viewBox="0 0 16 16"><path d="M10 2 L4 8 L10 14"/></svg></button>
+      </div>
+      <div class="toolbar">
+        <span class="label" id="homeLabel">全部视频</span>
+        <span class="count" id="homeCount">8 项</span>
+        <span class="spacer"></span>
+        <button class="sortbtn" id="sortBtn">
+          <svg viewBox="0 0 16 16"><path d="M2 4 H11 M2 8 H8 M2 12 H13"/></svg>
+          <span id="sortLabel">名称 ↑</span>
+        </button>
+        <div class="seg">
+          <button id="modeList" class="on" title="列表"><svg viewBox="0 0 16 16"><path d="M2 4 H14 M2 8 H14 M2 12 H14"/></svg></button>
+          <button id="modeGrid" title="宫格"><svg viewBox="0 0 16 16"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg></button>
+        </div>
+      </div>
+      <div class="sortmenu" id="sortMenu">
+        <button data-sort="name_asc" class="on">名称（自然）↑</button>
+        <button data-sort="name_desc">名称（自然）↓</button>
+        <button data-sort="type">类型（文件夹优先）</button>
+        <button data-sort="mdate">修改日期（新→旧）</button>
+        <button data-sort="idate">导入日期（新→旧）</button>
+      </div>
+      <div class="scroll" id="homeScroll"></div>
+    </section>
+
+    <!-- 收藏 -->
+    <section class="screen" id="scr-fav">
+      <div class="topbar">
+        <span class="logo"><i></i>Y播放器</span>
+        <span class="crumb"><b>收藏</b></span>
+        <span class="spacer"></span>
+        <span class="crumb" style="font-size:.74em">本地星标 · 零账号</span>
+      </div>
+      <div class="scroll" id="favScroll"></div>
+    </section>
+
+    <!-- 最近 -->
+    <section class="screen" id="scr-recent">
+      <div class="topbar">
+        <span class="logo"><i></i>Y播放器</span>
+        <span class="crumb"><b>最近播放</b></span>
+      </div>
+      <div class="scroll" id="recentScroll"></div>
+    </section>
+
+    <!-- 设置 -->
+    <section class="screen" id="scr-settings">
+      <div class="topbar">
+        <button class="tbtn" id="settingsBack" title="返回"><svg viewBox="0 0 16 16"><path d="M10 2 L4 8 L10 14"/></svg></button>
+        <span class="pagetitle">设置</span>
+      </div>
+      <div class="set-scroll">
+
+        <div class="sec">
+          <div class="seclabel">外观</div>
+          <div class="card">
+            <div class="srow picker" data-picker="theme"><div class="txt">主题</div><div class="desc">跟随系统</div><div class="chev">›</div></div>
+            <div class="srow"><div class="txt">沉浸光感</div><div class="sw on" data-sw="immersive"><i></i></div></div>
+          </div>
+        </div>
+
+        <div class="sec">
+          <div class="seclabel">播放</div>
+          <div class="card">
+            <div class="srow picker" data-picker="speed"><div class="txt">默认倍速</div><div class="desc">1×</div><div class="chev">›</div></div>
+            <div class="srow"><div class="txt">自动连播下一集</div><div class="sw on" data-sw="autoplay"><i></i></div></div>
+            <div class="srow"><div class="txt">记忆播放进度</div><div class="sw on" data-sw="resume"><i></i></div></div>
+            <div class="srow"><div class="txt">后台 / 锁屏播放</div><div class="sw on" data-sw="bg"><i></i></div></div>
+          </div>
+        </div>
+
+        <div class="sec">
+          <div class="seclabel">导入</div>
+          <div class="card">
+            <div class="srow picker" data-picker="dir"><div class="txt">默认工作目录</div><div class="desc">Download/YPlayer</div><div class="chev">›</div></div>
+            <div class="srow picker" data-picker="action"><div class="txt">导入后动作</div><div class="desc">加入索引 · 不复制</div><div class="chev">›</div></div>
+          </div>
+        </div>
+
+        <div class="sec">
+          <div class="seclabel">小窗与投播</div>
+          <div class="card">
+            <div class="srow"><div class="txt">退后台自动小窗</div><div class="sw on" data-sw="pip"><i></i></div></div>
+            <div class="srow picker" data-picker="cast"><div class="txt">默认投播设备</div><div class="desc">每次手动选择</div><div class="chev">›</div></div>
+          </div>
+        </div>
+
+        <div class="sec">
+          <div class="seclabel">数据与存储</div>
+          <div class="card">
+            <div class="srow"><div class="txt">清理缓存</div><div class="chev">›</div></div>
+            <div class="srow"><div class="txt">目录访问权限</div><div class="desc">已授权</div><div class="chev">›</div></div>
+          </div>
+        </div>
+
+        <div class="sec">
+          <div class="seclabel">关于</div>
+          <div class="card">
+            <div class="srow"><div class="txt">版本</div><div class="desc">Y播放器 1.0.0</div></div>
+            <div class="srow"><div class="txt">技术栈</div><div class="desc">ArkTS / ArkUI · API 26</div></div>
+            <div class="srow"><div class="txt">播放内核</div><div class="desc">AVPlayer + 自研 demuxer</div></div>
+            <div class="srow"><div class="txt">OS7 新特性</div><div class="desc">卡片·接续·投播·画中画</div></div>
+            <div class="srow"><div class="txt">排序</div><div class="desc">Intl.Collator 自然排序</div></div>
+            <div class="srow"><div class="txt">数据存储</div><div class="desc">仅本机 · 零账号</div></div>
+            <div class="srow"><div class="txt">网络</div><div class="desc">不联网</div></div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- 播放页（全屏覆盖） -->
+    <section class="screen" id="scr-player">
+      <svg class="film" viewBox="0 0 744 440" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <rect width="744" height="440" fill="#101318"/>
+        <circle cx="556" cy="104" r="30" fill="#E4E5E8"/>
+        <path d="M0 292 L120 228 L210 272 L332 188 L452 264 L586 216 L744 284 L744 440 L0 440 Z" fill="#1A1F28"/>
+        <path d="M0 336 L150 300 L288 344 L430 296 L588 348 L744 314 L744 440 L0 440 Z" fill="#141820"/>
+        <path d="M0 292 H744" stroke="#2B313C" stroke-width="1" fill="none"/>
+      </svg>
+      <div class="shade top"></div><div class="shade bot"></div>
+      <div class="overlay" id="overlay">
+        <div class="bar top">
+          <button class="glass" id="playerBack" aria-label="返回"><svg viewBox="0 0 16 16"><path d="M10 2 L4 8 L10 14"/></svg></button>
+          <div class="ttl" id="playerTitle">天下长河 <span>第 1 集</span></div>
+          <div class="acts">
+            <button class="glass" aria-label="投播"><svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="9" rx="1"/><path d="M6 14 H10"/></svg></button>
+            <button class="glass" aria-label="小窗"><svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1"/><rect x="8" y="8" width="5" height="4"/></svg></button>
+            <button class="glass" id="moreBtn" aria-label="更多"><svg viewBox="0 0 16 16"><circle cx="4" cy="8" r="1.15"/><circle cx="8" cy="8" r="1.15"/><circle cx="12" cy="8" r="1.15"/></svg></button>
+            <span class="clock">21:29</span>
+          </div>
+        </div>
+        <div class="bar bottom">
+          <div class="seek">
+            <span class="t" id="cur">00:16</span>
+            <input type="range" id="seek" min="0" max="2807" value="16" step="1" aria-label="播放进度">
+            <span class="t right">46:47</span>
+          </div>
+          <div class="ctrls">
+            <div class="grp">
+              <button class="ico" id="play" aria-label="播放/暂停"><svg id="playIcon" viewBox="0 0 16 16"><rect x="3" y="2" width="3.4" height="12"/><rect x="9.6" y="2" width="3.4" height="12"/></svg></button>
+              <button class="ico" aria-label="下一集"><svg viewBox="0 0 16 16"><path d="M2 2 L11 8 L2 14 Z"/><rect x="12" y="2" width="2" height="12"/></svg></button>
+            </div>
+            <div class="grp">
+              <button class="btn" id="epBtn">选集</button>
+              <button class="btn" id="spdBtn">倍速</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="dim" id="dim" style="display:none"></div>
+      <div class="panel" id="panel" style="display:none">
+        <div class="ph"><span class="t">天下长河 · 选集</span></div>
+        <div class="plist" id="plist"></div>
+      </div>
+      <div class="toast" id="toast">2.0× 快进中</div>
+      <div class="toast" id="hint" style="top:36%"></div>
+    </section>
+
+    <!-- 悬浮胶囊 Dock -->
+    <nav class="dock" id="dock">
+      <button data-view="home" class="on">
+        <svg viewBox="0 0 16 16"><path d="M2 7 L8 2 L14 7"/><path d="M3.5 6.5 V14 H12.5 V6.5"/></svg>
+        <span>首页</span>
+      </button>
+      <button data-view="fav">
+        <svg viewBox="0 0 16 16"><path d="M8 2 L9.8 6 L14 6.4 L10.8 9.2 L11.8 13.4 L8 11 L4.2 13.4 L5.2 9.2 L2 6.4 L6.2 6 Z"/></svg>
+        <span>收藏</span>
+      </button>
+      <button data-view="recent">
+        <svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 4.5 V8 L11 10"/></svg>
+        <span>最近</span>
+      </button>
+      <button data-view="settings">
+        <svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5 V3 M8 13 V14.5 M1.5 8 H3 M13 8 H14.5 M3.4 3.4 L4.5 4.5 M11.5 11.5 L12.6 12.6 M12.6 3.4 L11.5 4.5 M4.5 11.5 L3.4 12.6"/></svg>
+        <span>设置</span>
+      </button>
+    </nav>
+
+  </div>
+
+  <div class="notes">
+    <h2>本版（v4）相对前几版的关键改动</h2>
+    <ul>
+      <li><b>首页 = 片库</b>：默认展示 Download/YPlayer 内容；<b>第一格是「＋ 导入」</b>，点它走文件选择器 / 图库 / 系统分享三条入口。点文件夹进到具体文件，点文件直接进播放页。</li>
+      <li><b>底部悬浮胶囊 Dock</b>（参考 HMTrans 的 HdsTabs 沉浸光感）：首页 / 收藏 / 最近 / 设置。原拟的「文件夹」与首页重复（首页本就能点文件夹钻取），已去掉，换成<b>收藏</b>（本地星标、零账号）；「最近」复用已持久化的播放进度。</li>
+      <li><b>列表 ↔ 宫格</b>：首页右上可切换；宫格首格也是「＋ 导入」。</li>
+      <li><b>排序</b>：名称（自然排序，数字按数值 1→10）正/倒序、类型（文件夹优先）、修改日期、导入日期，五个选项下拉切换。</li>
+      <li><b>设置页</b>（参考 HMTrans 分组卡片）：外观（主题 跟随系统/深色/浅色、沉浸光感）、播放（默认倍速、自动连播、记忆进度、后台播放）、导入、小窗与投播、数据与存储，最底部是<b>技术栈说明</b>。</li>
+      <li>保留：点击呼出 / 5 秒自动隐藏、可拖进度条、长按 2x 中性提示、沉浸光感圆按钮、零渐变与单一强调色。</li>
+    </ul>
+    <h2>我替你做的几个判断（可推翻）</h2>
+    <ul>
+      <li><b>胶囊四项</b>：首页 / 收藏 / 最近 / 设置。其中<b>「首页」与「文件夹」确实重复</b>——首页点文件夹就能钻进子目录、看具体文件，独立「文件夹」页是同一棵树的另一种入口。所以去掉「文件夹」，换成<b>收藏</b>（本地星标、零账号、跨首页/最近/播放页点 ☆ 即可加入），和「最近」一样复用既有数据，不新增复杂功能。</li>
+      <li><b>强调色</b>：深色视频 App 沿用 v3 的 amber <code>#FFB800</code>（高饱和、零渐变）；浅色主题下可转 HMTrans 式蓝 <code>#287BCC</code> 以保证对比度。主题切换在设置里控制。</li>
+      <li><b>导入动作默认「加入索引 · 原位播放 · 不复制」</b>：最贴合「片源完整、零双倍空间」，与 D1 一致。</li>
+    </ul>
+    <div class="todo">
+      <b>请用真机确认：</b>① 阔直板实际窗口 vp 与横纵断点；② 胶囊 Dock 在你真机上的宽度/位置（HMTrans 给的是 228vp 宽、距底 24vp、靠系统沉浸光感材质，不是手工模糊层）；③ 列表/宫格在 744×440 下的列数（宫格暂定 3 列）；④ 状态栏与安全区高度，Dock 与顶栏是否需要避让。确认后我把这版转成可在真机跑的 ArkUI 页面。
+    </div>
+  </div>
+
+</div>
+
+<script>
+(function () {
+  // ---------- 数据 ----------
+  var LIB = {
+    '': [
+      { t:'folder', n:'纪录片' },
+      { t:'folder', n:'剧集' },
+      { t:'file', n:'01 天下长河·第1集', d:'46:47', p:'00:16', ep:'第1集', ti:'大河之源', m:9, i:9 },
+      { t:'file', n:'02 海岸线', d:'42:08', m:7, i:8 },
+      { t:'file', n:'03 潮汐', d:'41:16', m:7, i:8 },
+      { t:'file', n:'10 终章', d:'46:20', m:5, i:6 },
+      { t:'file', n:'教学.mov', d:'12:30', m:3, i:4 },
+      { t:'file', n:'老片段.avi', d:'08:05', m:1, i:1 }
+    ],
+    '纪录片': [
+      { t:'file', n:'自然.MP4', d:'33:10', m:9, i:7 },
+      { t:'file', n:'海洋.MOV', d:'28:44', m:8, i:5 },
+      { t:'file', n:'城市延时.AVI', d:'15:02', m:6, i:3 }
+    ],
+    '剧集': [
+      { t:'file', n:'天下长河·第1集', ep:'第1集', ti:'大河之源', d:'46:47', p:'00:16', m:9, i:9 },
+      { t:'file', n:'天下长河·第2集', ep:'第2集', ti:'海岸线', d:'42:08', m:9, i:9 },
+      { t:'file', n:'天下长河·第3集', ep:'第3集', ti:'潮汐', d:'41:16', m:9, i:9 },
+      { t:'file', n:'天下长河·第10集', ep:'第10集', ti:'终章', d:'46:20', m:9, i:9 }
+    ]
+  };
+  var RECENT = [
+    { t:'file', n:'01 天下长河·第1集', d:'46:47', p:'00:16', ep:'第1集', ti:'大河之源' },
+    { t:'file', n:'教学.mov', d:'12:30', p:'03:10' },
+    { t:'file', n:'自然.MP4', d:'33:10', p:'20:05' }
+  ];
+
+  var state = { view:'home', folder:'', mode:'list', sort:'name_asc' };
+  var lastView = 'home';
+  var collator = new Intl.Collator('zh-CN', { numeric:true, sensitivity:'base' });
+
+  // ---------- 图标 ----------
+  function folderSvg(){ return '<svg viewBox="0 0 16 16"><path d="M2 4 H6 L7.5 5.5 H14 V13 H2 Z"/></svg>'; }
+  function fileSvg(){ return '<svg viewBox="0 0 16 16"><path d="M4 2 H10 L13 5 V14 H4 Z"/><path d="M10 2 V5 H13"/></svg>'; }
+  function addSvg(){ return '<svg viewBox="0 0 16 16"><path d="M8 3 V13 M3 8 H13"/></svg>'; }
+
+  // ---------- 排序 ----------
+  function sortItems(arr){
+    var a = arr.slice();
+    if (state.sort === 'name_asc') a.sort(function(x,y){ return collator.compare(x.n, y.n); });
+    else if (state.sort === 'name_desc') a.sort(function(x,y){ return collator.compare(y.n, x.n); });
+    else if (state.sort === 'type') a.sort(function(x,y){ if(x.t!==y.t) return x.t==='folder'?-1:1; return collator.compare(x.n,y.n); });
+    else if (state.sort === 'mdate') a.sort(function(x,y){ return (y.m||0)-(x.m||0); });
+    else if (state.sort === 'idate') a.sort(function(x,y){ return (y.i||0)-(x.i||0); });
+    return a;
+  }
+
+  // ---------- 渲染首页 ----------
+  function renderHome(){
+    var base = LIB[state.folder] || LIB[''];
+    var items = sortItems(base);
+    var total = items.length + 1; // + 导入
+    document.getElementById('homeCount').textContent = (items.length) + ' 项';
+    document.getElementById('homeLabel').textContent = state.folder ? state.folder : '全部视频';
+    document.getElementById('homeCrumb').innerHTML = 'Download / <b>YPlayer</b>' + (state.folder ? ' / <b>'+state.folder+'</b>' : '');
+    document.getElementById('homeBack').style.display = state.folder ? 'flex' : 'none';
+
+    var box = document.getElementById('homeScroll');
+    if (state.mode === 'list'){
+      box.innerHTML = '';
+      box.appendChild(makeRow({ t:'add', n:'导入视频', ds:'文件选择器 / 图库 / 系统分享' }, true));
+      items.forEach(function(it){ box.appendChild(makeRow(it, false)); });
+    } else {
+      var grid = document.createElement('div'); grid.className = 'grid';
+      grid.appendChild(makeTile({ t:'add', n:'导入', sub:'添加片源' }, true));
+      items.forEach(function(it){ grid.appendChild(makeTile(it, false)); });
+      box.innerHTML = ''; box.appendChild(grid);
+    }
+  }
+  function metaRight(it){
+    if (it.t === 'folder') return '文件夹';
+    return it.d || '--:--';
+  }
+  function makeRow(it, isAdd){
+    var r = document.createElement('div');
+    r.className = 'row' + (isAdd ? ' add' : '');
+    var ic = isAdd ? 'add' : it.t;
+    var nm = isAdd ? it.n : it.n;
+    var ds = isAdd ? it.ds : (it.t==='folder' ? '点击进入' : (it.ep ? it.ep+' · '+(it.ti||'暂无简介') : (it.ti||'')));
+    r.innerHTML =
+      '<div class="ic '+ic+'">'+(isAdd?addSvg():(it.t==='folder'?folderSvg():fileSvg()))+'</div>'+
+      '<div class="body"><div class="nm">'+nm+'</div><div class="ds">'+ds+'</div></div>'+
+      '<div class="meta-r">'+metaRight(it)+'</div>'+
+      (it.p ? '<div class="pg">'+it.p+'</div>' : '');
+    r.addEventListener('click', function(){ onItemClick(it, isAdd); });
+    return r;
+  }
+  function makeTile(it, isAdd){
+    var t = document.createElement('div');
+    t.className = 'tile' + (isAdd ? ' add' : '');
+    var inner = isAdd
+      ? '<div class="thumb">'+addSvg()+'</div><div class="cap">'+it.n+'</div>'
+      : '<div class="thumb">'+(it.t==='folder'?folderSvg():fileSvg())+(it.p?'<span class="badge">'+it.p+'</span>':'')+'</div><div class="cap">'+it.n+'</div><div class="sub">'+(it.t==='folder'?'文件夹':(it.d||''))+'</div>';
+    t.innerHTML = inner;
+    t.addEventListener('click', function(){ onItemClick(it, isAdd); });
+    return t;
+  }
+  function onItemClick(it, isAdd){
+    if (isAdd){ toast('导入：文件选择器 / 图库 / 系统分享'); return; }
+    if (it.t === 'folder'){ state.folder = it.n; renderHome(); return; }
+    openPlayer(it);
+  }
+
+  // ---------- 收藏页（本地星标，零账号） ----------
+  function renderFav(){
+    var box = document.getElementById('favScroll');
+    var items = [
+      { t:'file', n:'01 天下长河·第1集', d:'46:47', p:'00:16', ep:'第1集', ti:'大河之源' },
+      { t:'file', n:'自然.MP4', d:'33:10', p:'20:05' },
+      { t:'file', n:'教学.mov', d:'12:30', p:'03:10' }
+    ];
+    if (!items.length){
+      box.innerHTML = '<div style="padding:2.4em 1.2em;color:#62646B;font-size:.85em;line-height:1.8">还没有收藏。<br>在列表或播放页点 ☆ 即可加入，仅保存在本机。</div>';
+      return;
+    }
+    box.innerHTML = '';
+    items.forEach(function(it){
+      var r = document.createElement('div'); r.className = 'row';
+      r.innerHTML = '<div class="ic file">'+fileSvg()+'</div>'+
+        '<div class="body"><div class="nm">'+it.n+'</div><div class="ds">'+(it.ep?it.ep+' · ':'')+(it.ti||'')+'</div></div>'+
+        '<div class="pg">'+(it.p||'')+'</div>';
+      r.addEventListener('click', function(){ openPlayer(it); });
+      box.appendChild(r);
+    });
+  }
+
+  // ---------- 最近页 ----------
+  function renderRecent(){
+    var box = document.getElementById('recentScroll');
+    box.innerHTML = '';
+    RECENT.forEach(function(it){
+      var r = document.createElement('div'); r.className = 'row';
+      r.innerHTML = '<div class="ic file">'+fileSvg()+'</div>'+
+        '<div class="body"><div class="nm">'+it.n+'</div><div class="ds">'+(it.ep?it.ep+' · ':'')+(it.ti||'')+'</div></div>'+
+        '<div class="pg">'+(it.p||'')+'</div>';
+      r.addEventListener('click', function(){ openPlayer(it); });
+      box.appendChild(r);
+    });
+  }
+
+  // ---------- 视图切换 ----------
+  function switchView(v){
+    state.view = v;
+    document.querySelectorAll('.screen').forEach(function(s){ if(s.id!=='scr-player') s.classList.remove('on'); });
+    var map = { home:'scr-home', fav:'scr-fav', recent:'scr-recent', settings:'scr-settings' };
+    document.getElementById(map[v]).classList.add('on');
+    document.querySelectorAll('#dock button').forEach(function(b){
+      var on = b.dataset.view===v;
+      b.classList.toggle('on', on);
+      if (on){ b.classList.remove('pulse'); void b.offsetWidth; b.classList.add('pulse'); }
+    });
+    if (v==='home') renderHome();
+    if (v==='fav') renderFav();
+    if (v==='recent') renderRecent();
+  }
+  document.querySelectorAll('#dock button').forEach(function(b){
+    b.addEventListener('click', function(){ if (b.dataset.view !== 'settings') lastView = b.dataset.view; switchView(b.dataset.view); });
+  });
+
+  // ---------- 首页交互：返回 / 视图 / 排序 ----------
+  document.getElementById('homeBack').addEventListener('click', function(){ state.folder=''; renderHome(); });
+  document.getElementById('modeList').addEventListener('click', function(){ state.mode='list'; this.classList.add('on'); document.getElementById('modeGrid').classList.remove('on'); renderHome(); });
+  document.getElementById('modeGrid').addEventListener('click', function(){ state.mode='grid'; this.classList.add('on'); document.getElementById('modeList').classList.remove('on'); renderHome(); });
+  var sortMenu = document.getElementById('sortMenu');
+  var sortLabels = { name_asc:'名称 ↑', name_desc:'名称 ↓', type:'类型', mdate:'修改日期', idate:'导入日期' };
+  document.getElementById('sortBtn').addEventListener('click', function(e){ e.stopPropagation(); sortMenu.classList.toggle('on'); });
+  sortMenu.querySelectorAll('button').forEach(function(b){
+    b.addEventListener('click', function(e){
+      e.stopPropagation();
+      state.sort = b.dataset.sort;
+      sortMenu.classList.remove('on');
+      sortMenu.querySelectorAll('button').forEach(function(x){ x.classList.toggle('on', x===b); });
+      document.getElementById('sortLabel').textContent = sortLabels[state.sort];
+      renderHome();
+    });
+  });
+  document.addEventListener('click', function(){ sortMenu.classList.remove('on'); });
+
+  // ---------- 设置：开关 / 分段 ----------
+  document.querySelectorAll('[data-sw]').forEach(function(sw){
+    sw.addEventListener('click', function(){ sw.classList.toggle('on'); });
+  });
+  function bindSeg(id, attr){
+    var seg = document.getElementById(id);
+    seg.querySelectorAll('button').forEach(function(b){
+      b.addEventListener('click', function(){ seg.querySelectorAll('button').forEach(function(x){ x.classList.remove('on'); }); b.classList.add('on'); });
+    });
+  }
+  // 设置页已改为纯文字 + 箭头/开关导航，不再需要分段控件
+
+  // ---------- 播放页（复用 v3 逻辑） ----------
+  var player = document.getElementById('scr-player');
+  var overlay = document.getElementById('overlay');
+  var toastEl = document.getElementById('toast');
+  var hint = document.getElementById('hint');
+  var seek = document.getElementById('seek');
+  var cur = document.getElementById('cur');
+  var dim = document.getElementById('dim');
+  var panel = document.getElementById('panel');
+  var plist = document.getElementById('plist');
+  var hideTimer = null, pressTimer = null, longPressed = false, moved = false, sx = 0, sy = 0;
+
+  function fmt(s){ s=Math.max(0,Math.floor(s)); var m=Math.floor(s/60), r=s%60; return (m<10?'0':'')+m+':'+(r<10?'0':'')+r; }
+  function show(){ overlay.classList.remove('hidden'); clearTimeout(hideTimer); hideTimer=setTimeout(function(){ overlay.classList.add('hidden'); },5000); }
+  function hide(){ clearTimeout(hideTimer); overlay.classList.add('hidden'); }
+  function openPanel(){
+    plist.innerHTML='';
+    LIB['剧集'].forEach(function(it,idx){
+      var p=document.createElement('div'); p.className='pit'+(idx===0?' on':'');
+      p.innerHTML='<div class="h"><span class="no">'+it.ep+'</span><span class="nm">'+it.ti+'</span><span class="du">'+it.d+'</span></div>';
+      p.addEventListener('click',function(e){ e.stopPropagation(); closePanel(); tip('已切换到 '+it.ti); });
+      plist.appendChild(p);
+    });
+    dim.style.display='block'; panel.style.display='flex'; hide();
+  }
+  function closePanel(){ dim.style.display='none'; panel.style.display='none'; }
+  function tip(text){ hint.textContent=text; hint.classList.add('on'); clearTimeout(hint._t); hint._t=setTimeout(function(){ hint.classList.remove('on'); },1600); }
+  function toast(text){ toastEl.textContent=text; toastEl.classList.add('on'); clearTimeout(toastEl._t); toastEl._t=setTimeout(function(){ toastEl.classList.remove('on'); },1400); }
+
+  function openPlayer(it){
+    document.getElementById('playerTitle').innerHTML = (it.ep?it.ep:'') + (it.ti? ' <span>'+it.ti+'</span>' : (it.n? ' <span>'+it.n+'</span>':''));
+    document.querySelectorAll('.screen').forEach(function(s){ s.classList.remove('on'); });
+    player.classList.add('on');
+    show();
+  }
+  document.getElementById('playerBack').addEventListener('click', function(){ player.classList.remove('on'); switchView(state.view); });
+
+  seek.addEventListener('input', function(){ cur.textContent=fmt(+seek.value); show(); });
+  seek.addEventListener('pointerdown', function(e){ e.stopPropagation(); show(); });
+  var speeds=[0.5,1,1.5,2], si=1;
+  document.getElementById('spdBtn').addEventListener('click', function(e){ e.stopPropagation(); si=(si+1)%speeds.length; this.textContent=speeds[si]+'×'; show(); });
+  document.getElementById('epBtn').addEventListener('click', function(e){ e.stopPropagation(); openPanel(); });
+  document.getElementById('moreBtn').addEventListener('click', function(e){ e.stopPropagation(); tip('投播 / 小窗 / 设置'); show(); });
+  var playing=true, playIcon=document.getElementById('playIcon');
+  document.getElementById('play').addEventListener('click', function(e){ e.stopPropagation(); playing=!playing; playIcon.innerHTML = playing?'<rect x="3" y="2" width="3.4" height="12"/><rect x="9.6" y="2" width="3.4" height="12"/>':'<path d="M3 2 L14 8 L3 14 Z"/>'; show(); });
+  dim.addEventListener('click', function(e){ e.stopPropagation(); closePanel(); });
+  panel.addEventListener('pointerdown', function(e){ e.stopPropagation(); });
+
+  player.addEventListener('pointerdown', function(e){
+    if (e.target.closest('.overlay') || e.target.closest('.panel') || e.target===dim) return;
+    longPressed=false; moved=false; sx=e.clientX; sy=e.clientY;
+    pressTimer=setTimeout(function(){ longPressed=true; toast('2.0× 快进中'); hide(); },500);
+  });
+  player.addEventListener('pointermove', function(e){
+    if (Math.abs(e.clientX-sx)>12 || Math.abs(e.clientY-sy)>12){ moved=true; clearTimeout(pressTimer); }
+  });
+  player.addEventListener('pointerup', function(e){
+    clearTimeout(pressTimer);
+    if (longPressed){ toastEl.classList.remove('on'); return; }
+    if (moved || e.target.closest('.overlay') || e.target.closest('.panel') || e.target===dim) return;
+    if (panel.style.display==='flex'){ closePanel(); return; }
+    overlay.classList.contains('hidden') ? show() : hide();
+  });
+  player.addEventListener('pointercancel', function(){ clearTimeout(pressTimer); toastEl.classList.remove('on'); });
+
+  // ---------- 设置：可选项改为下拉选择（直观看到可选项，而非点击循环） ----------
+  var PICKERS = {
+    theme:  { options:[['system','跟随系统'],['light','浅色'],['dark','深色']], value:'system' },
+    speed:  { options:[['0.5','0.5×'],['1','1×'],['1.5','1.5×'],['2','2×']], value:'1' },
+    dir:    { options:[['download','Download/YPlayer'],['dcim','DCIM'],['movies','Movies']], value:'download' },
+    action: { options:[['index','加入索引 · 不复制'],['copy','复制进 YPlayer'],['link','创建快捷方式']], value:'index' },
+    cast:   { options:[['manual','每次手动选择'],['tv','客厅智慧屏'],['last','上次设备']], value:'manual' }
+  };
+  var pop = document.createElement('div'); pop.className = 'pop'; document.getElementById('frame').appendChild(pop);
+  function closePop(){ pop.classList.remove('on'); }
+  function openPop(rowEl, key){
+    var p = PICKERS[key];
+    pop.innerHTML = '';
+    p.options.forEach(function(o){
+      var b = document.createElement('button');
+      b.textContent = o[1];
+      if (o[0] === p.value){ b.classList.add('on'); var ck = document.createElement('span'); ck.className = 'ck'; ck.textContent = '✓'; b.appendChild(ck); }
+      b.addEventListener('click', function(e){
+        e.stopPropagation();
+        p.value = o[0];
+        rowEl.querySelector('.desc').textContent = o[1];
+        closePop();
+      });
+      pop.appendChild(b);
+    });
+    var f = document.getElementById('frame').getBoundingClientRect();
+    var r = rowEl.getBoundingClientRect();
+    pop.style.right = (f.right - r.right + 12) + 'px';
+    pop.style.top = (r.bottom - f.top + 6) + 'px';
+    pop._key = key;
+    pop.classList.add('on');
+  }
+  document.querySelectorAll('#scr-settings .srow.picker').forEach(function(row){
+    row.addEventListener('click', function(e){
+      e.stopPropagation();
+      var key = row.dataset.picker;
+      if (pop.classList.contains('on') && pop._key === key){ closePop(); return; }
+      openPop(row, key);
+    });
+  });
+  document.addEventListener('click', function(){ closePop(); });
+  pop.addEventListener('click', function(e){ e.stopPropagation(); });
+
+  // ---------- 设置页：返回 + 导航行（下拉行已单独处理） ----------
+  document.getElementById('settingsBack').addEventListener('click', function(){ switchView(lastView); });
+  document.querySelectorAll('#scr-settings .srow:not(.picker)').forEach(function(r){
+    if (r.querySelector('.sw')) return; // 开关自行处理
+    r.addEventListener('click', function(){
+      var t = r.querySelector('.txt'); t = t ? t.textContent : '';
+      tip('「' + t + '」子页待实现');
+    });
+  });
+
+  // ---------- 初始化 ----------
+  renderHome();
+})();
+</script>
+</body>
+</html>

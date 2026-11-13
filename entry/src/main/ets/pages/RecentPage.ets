@@ -1,0 +1,99 @@
+import { router } from '@kit.ArkUI';
+import { pal } from '../common/Theme';
+import { MediaItem } from '../model/MediaItem';
+import { LibraryVM } from '../viewmodel/LibraryVM';
+import { MediaRow } from '../components/MediaRow';
+
+// 最近：按最近播放时间倒序。作为外壳页的一个 Tab，不再自己持有 Dock。
+@Component
+export struct RecentPage {
+  @StorageLink('isDark') isDark: boolean = true;
+  @StorageLink('refreshTick') @Watch('onTick') refreshTick: number = 0;
+  // 播放记录变化（recentMap 重新赋值）时同步刷新
+  @StorageLink('recentMap') @Watch('onTick') recentMap: Record<string, number> = {};
+  @State items: MediaItem[] = [];
+  @Prop bottomInset: number = 104;
+
+  aboutToAppear(): void {
+    this.reload();
+  }
+
+  onTick(): void {
+    this.reload();
+  }
+
+  reload(): void {
+    this.items = LibraryVM.recentItems();
+  }
+
+  openPlayer(item: MediaItem): void {
+    const params: Record<string, Object> = {
+      'listJson': JSON.stringify([item]),
+      'index': 0,
+      'resume': LibraryVM.progressOf(item.uri)
+    };
+    LibraryVM.recordPlay(item.uri);
+    router.pushUrl({ url: 'pages/PlayerPage', params: params });
+  }
+
+  build() {
+    Stack({ alignContent: Alignment.TopStart }) {
+      Column() {
+        Row() {
+          Text('最近')
+            .fontSize(26)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(pal(this.isDark).text)
+        }
+        .width('100%')
+        .height(44)
+        .padding({ left: 20, right: 20 })
+        .margin({ top: 6, bottom: 12 })
+
+        if (this.items.length > 0) {
+          List() {
+            ForEach(this.items, (it: MediaItem) => {
+              ListItem() {
+                MediaRow({
+                  item: it,
+                  isFavorite: LibraryVM.isFavorite(it.uri),
+                  progressMs: LibraryVM.progressOf(it.uri),
+                  durationMs: LibraryVM.durationOf(it.uri),
+                  finished: LibraryVM.isFinished(it.uri),
+                  onTap: (m: MediaItem) => this.openPlayer(m)
+                })
+              }
+            }, (it: MediaItem) => `${it.uri}-${it.modifiedTime}`)
+          }
+          .width('100%')
+          .layoutWeight(1)
+          .scrollBar(BarState.Off)
+          .padding({ bottom: this.bottomInset })
+        }
+      }
+      .width('100%')
+      .height('100%')
+
+      // 空态：整页居中，与首页/收藏落点一致
+      if (this.items.length === 0) {
+        Column({ space: 14 }) {
+          SymbolGlyph($r('sys.symbol.clock_fill'))
+            .fontSize(64)
+            .fontColor([pal(this.isDark).sub])
+            .fontWeight(FontWeight.Medium)
+            .renderingStrategy(SymbolRenderingStrategy.SINGLE)
+          Text('还没有播放记录')
+            .fontSize(14)
+            .fontColor(pal(this.isDark).sub)
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.Center)
+        .padding({ bottom: this.bottomInset })
+        .hitTestBehavior(HitTestMode.None)
+      }
+    }
+    .width('100%')
+    .height('100%')
+  }
+}

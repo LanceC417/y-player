@@ -1,0 +1,109 @@
+import { router } from '@kit.ArkUI';
+import { pal } from '../common/Theme';
+import { MediaItem } from '../model/MediaItem';
+import { LibraryVM } from '../viewmodel/LibraryVM';
+import { MediaRow } from '../components/MediaRow';
+
+// 收藏：本地星标、零账号。作为外壳页的一个 Tab，不再自己持有 Dock。
+@Component
+export struct FavoritesPage {
+  @StorageLink('isDark') isDark: boolean = true;
+  @StorageLink('refreshTick') @Watch('onTick') refreshTick: number = 0;
+  // 收藏列表本身是数据源：多选「收藏」/ 单条星标后要立刻反映到本页（否则切回来看不到）
+  @StorageLink('favorites') @Watch('onTick') favorites: string[] = [];
+  @State items: MediaItem[] = [];
+  @Prop bottomInset: number = 104;
+
+  aboutToAppear(): void {
+    this.reload();
+  }
+
+  onTick(): void {
+    this.reload();
+  }
+
+  reload(): void {
+    this.items = LibraryVM.favoriteItems();
+  }
+
+  // 收藏页内直接取消收藏：列表立刻移除，不进入播放页
+  unfavorite(item: MediaItem): void {
+    LibraryVM.toggleFavorite(item.uri);
+    this.getUIContext().getPromptAction().showToast({ message: '已取消收藏' });
+    this.reload();
+  }
+
+  openPlayer(item: MediaItem): void {
+    const params: Record<string, Object> = {
+      'listJson': JSON.stringify([item]),
+      'index': 0,
+      'resume': LibraryVM.progressOf(item.uri)
+    };
+    LibraryVM.recordPlay(item.uri);
+    router.pushUrl({ url: 'pages/PlayerPage', params: params });
+  }
+
+  build() {
+    Stack({ alignContent: Alignment.TopStart }) {
+      Column() {
+        Row() {
+          Text('收藏')
+            .fontSize(26)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(pal(this.isDark).text)
+        }
+        .width('100%')
+        .height(44)
+        .padding({ left: 20, right: 20 })
+        .margin({ top: 6, bottom: 12 })
+
+        if (this.items.length > 0) {
+          List() {
+            ForEach(this.items, (it: MediaItem) => {
+              ListItem() {
+                MediaRow({
+                  item: it,
+                  isFavorite: true,
+                  progressMs: LibraryVM.progressOf(it.uri),
+                  durationMs: LibraryVM.durationOf(it.uri),
+                  finished: LibraryVM.isFinished(it.uri),
+                  showFavorite: true,
+                  favoriteTappable: true,
+                  onTap: (m: MediaItem) => this.openPlayer(m),
+                  onFavoriteTap: (m: MediaItem) => this.unfavorite(m)
+                })
+              }
+            }, (it: MediaItem) => `${it.uri}-${it.modifiedTime}`)
+          }
+          .width('100%')
+          .layoutWeight(1)
+          .scrollBar(BarState.Off)
+          .padding({ bottom: this.bottomInset })
+        }
+      }
+      .width('100%')
+      .height('100%')
+
+      // 空态：整页居中，与首页/最近落点一致
+      if (this.items.length === 0) {
+        Column({ space: 14 }) {
+          SymbolGlyph($r('sys.symbol.star_fill'))
+            .fontSize(64)
+            .fontColor([pal(this.isDark).sub])
+            .fontWeight(FontWeight.Medium)
+            .renderingStrategy(SymbolRenderingStrategy.SINGLE)
+          Text('还没有收藏')
+            .fontSize(14)
+            .fontColor(pal(this.isDark).sub)
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.Center)
+        .padding({ bottom: this.bottomInset })
+        .hitTestBehavior(HitTestMode.None)
+      }
+    }
+    .width('100%')
+    .height('100%')
+  }
+}

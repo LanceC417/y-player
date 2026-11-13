@@ -1,0 +1,23 @@
+# HarmonyOS / DevEco build artifacts
+/build/
+/entry/build/
+/.hvigor/
+/node_modules/
+/oh_modules/
+/.obsidian/
+*.hap
+*.app
+*.hprof
+
+# Local signing
+**/signingConfigs.json
+**/*.p12
+**/*.cer
+**/*.p7b
+
+# OS / editor
+.DS_Store
+.idea/
+*.log
+# Agent workspace (local notes/evidence)
+/.workbuddy/

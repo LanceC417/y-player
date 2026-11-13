@@ -1,0 +1,258 @@
+import { DividerMode, HdsTabs, hdsMaterial } from '@kit.UIDesignKit';
+import { abilityAccessCtrl, common } from '@kit.AbilityKit';
+import { pal } from '../common/Theme';
+import {
+  DOCK_BAR_HEIGHT,
+  DOCK_BOTTOM_MARGIN,
+  DOCK_ICON_SIZE,
+  DOCK_ITEM_HEIGHT,
+  DOCK_ITEM_WIDTH,
+  DOCK_LABEL_SIZE,
+  dockInset
+} from '../common/Constants';
+import { HomePage } from './HomePage';
+import { FavoritesPage } from './FavoritesPage';
+import { RecentPage } from './RecentPage';
+import { SettingsPage } from './SettingsPage';
+import { SelectionDock } from '../components/SelectionDock';
+import { SplashOverlay } from '../components/SplashOverlay';
+import { PrivacyGate } from '../components/PrivacyGate';
+import { Prefs } from '../service/Prefs';
+import { PRIVACY_VERSION } from '../common/Legal';
+
+// 应用外壳：一级 HdsTabs + 系统沉浸光感悬浮胶囊。
+//
+// 实现完全对齐本地 HMTrans（components/BottomDock.ets）：
+//   宿主高度 88 / barHeight 52 / barBottomMargin 24 / 菜单项 66×44 / 图标 21 / 文字 10 /
+//   gradientMask 透明 + maskHeight 88 / IMMERSIVE + EXQUISITE / thermoCtrl。
+// EXQUISITE 是设备光影渲染档位（点光源照亮、折射、边缘光、投影最全）——
+// 不要为了「模拟器更好看」降成 GENTLE/ADAPTIVE，那会退化成普通毛玻璃并丢掉点击光效。
+// 选中态只做颜色高亮 + 加粗，不铺任何背景色/光晕。
+//
+// 轮次 7：
+//   · 多选态（首页）→ 主 Dock 收起，叠加 SelectionDock（收藏 / 删除）。
+//   · animationDuration(0)：Tabs 的滑动转场会让标题/空态图标「从右往左闪一下」，因此切页改为瞬时切换。
+@Entry
+@Component
+struct Index {
+  @StorageLink('isDark') isDark: boolean = true;
+  @StorageLink('safeTop') safeTop: number = 0;
+  @StorageLink('safeBottom') safeBottom: number = 0;
+  @StorageLink('homeSelecting') homeSelecting: boolean = false;
+  @StorageLink('homeInFolder') homeInFolder: boolean = false;
+  @StorageLink('privacyReady') privacyReady: boolean = false;
+  @StorageLink('privacyAccepted') privacyAccepted: boolean = false;
+  @State dockTab: number = 0;
+  @State splash: boolean = true;
+
+  aboutToAppear(): void {
+    // 开屏动画：短暂展示后淡出（真正的内容在下面已经渲染好，避免白屏）
+    setTimeout(() => {
+      this.splash = false;
+    }, 780);
+  }
+
+  private onAgreePrivacy(): void {
+    this.privacyAccepted = true;
+    Prefs.setBool('privacyAccepted', true);
+    Prefs.setString('privacyVersion', PRIVACY_VERSION);
+    this.explainPermission();
+  }
+
+  private onDeclinePrivacy(): void {
+    const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
+    ctx.terminateSelf();
+  }
+
+  // 权限说明：核心播放不需要任何运行时权限，只有「应用接续」需要设备互联权限
+  private explainPermission(): void {
+    this.getUIContext().showAlertDialog({
+      title: '关于权限',
+      message: '播放本地视频不需要存储、网络、相机等权限。仅「应用接续」使用设备互联权限，可暂不授权，之后在系统设置中随时开启。',
+      autoCancel: true,
+      primaryButton: {
+        value: '暂不授权',
+        action: () => {}
+      },
+      secondaryButton: {
+        value: '允许',
+        action: () => {
+          this.requestLinkPermission();
+        }
+      }
+    });
+  }
+
+  private async requestLinkPermission(): Promise<void> {
+    try {
+      const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      const manager = abilityAccessCtrl.createAtManager();
+      await manager.requestPermissionsFromUser(ctx, ['ohos.permission.DISTRIBUTED_DATASYNC']);
+    } catch (err) {
+      // 用户拒绝或系统不支持：不影响本地播放
+    }
+  }
+
+  onPageShow(): void {
+    // 从播放页返回时刷新列表/收藏/最近
+    AppStorage.setOrCreate('refreshTick', (AppStorage.get<number>('refreshTick') ?? 0) + 1);
+    // 页面级切换时复位多选（避免从播放页回来后底部仍是「收藏 / 删除」）
+    this.homeSelecting = false;
+  }
+
+  // 返回键：多选态下先退出多选（页面级生命周期，UIAbility.onBackPressed 在 API 26 已不作为首选）
+  onBackPress(): boolean {
+    if (this.homeSelecting) {
+      this.homeSelecting = false;
+      return true;
+    }
+    return false;
+  }
+
+  // 页面内容底部让位：胶囊上沿 + 12vp
+  private contentInset(): number {
+    return dockInset(this.safeBottom);
+  }
+
+  private itemColor(on: boolean): string {
+    return on ? pal(this.isDark).accent : pal(this.isDark).sub;
+  }
+
+  // 单个菜单项：图标 + 文字，选中仅变色/加粗（无背景色）
+  @Builder
+  tabItem(index: number, label: string, symbol: Resource) {
+    Column({ space: 1 }) {
+      SymbolGlyph(symbol)
+        .fontSize(DOCK_ICON_SIZE)
+        .renderingStrategy(SymbolRenderingStrategy.SINGLE)
+        .fontColor([this.itemColor(this.dockTab === index)])
+        .animation({ duration: 180, curve: Curve.EaseOut })
+      Text(label)
+        .fontSize(DOCK_LABEL_SIZE)
+        .fontWeight(this.dockTab === index ? FontWeight.Bold : FontWeight.Regular)
+        .fontColor(this.itemColor(this.dockTab === index))
+        .animation({ duration: 180, curve: Curve.EaseOut })
+    }
+    .width(DOCK_ITEM_WIDTH)
+    .height(DOCK_ITEM_HEIGHT)
+    .justifyContent(FlexAlign.Center)
+    .accessibilityText(label)
+    .accessibilityDescription('切换到' + label + '页')
+  }
+
+  build() {
+    Stack({ alignContent: Alignment.Bottom }) {
+      HdsTabs({ barPosition: BarPosition.End, index: this.dockTab }) {
+        TabContent() {
+          Column() {
+            HomePage({ bottomInset: this.contentInset() })
+          }
+          .width('100%')
+          .height('100%')
+          .padding({ top: this.safeTop })
+        }
+        .backgroundColor(pal(this.isDark).bg)
+        .tabBar(this.tabItem(0, '首页', $r('sys.symbol.house_fill')))
+
+        TabContent() {
+          Column() {
+            FavoritesPage({ bottomInset: this.contentInset() })
+          }
+          .width('100%')
+          .height('100%')
+          .padding({ top: this.safeTop })
+        }
+        .backgroundColor(pal(this.isDark).bg)
+        .tabBar(this.tabItem(1, '收藏', $r('sys.symbol.star_fill')))
+
+        TabContent() {
+          Column() {
+            RecentPage({ bottomInset: this.contentInset() })
+          }
+          .width('100%')
+          .height('100%')
+          .padding({ top: this.safeTop })
+        }
+        .backgroundColor(pal(this.isDark).bg)
+        .tabBar(this.tabItem(2, '最近', $r('sys.symbol.clock_fill')))
+
+        TabContent() {
+          Column() {
+            SettingsPage({ bottomInset: this.contentInset() })
+          }
+          .width('100%')
+          .height('100%')
+          .padding({ top: this.safeTop })
+        }
+        .backgroundColor(pal(this.isDark).bg)
+        .tabBar(this.tabItem(3, '设置', $r('sys.symbol.gearshape_fill')))
+      }
+      .width('100%')
+      .height('100%')
+      .backgroundColor(pal(this.isDark).bg)
+      .barMode(BarMode.Fixed)
+      // 多选态：主胶囊收起（高度归零），由 SelectionDock 接管底部
+      // 多选态（根目录）由 SelectionDock 接管；进入子目录后主 Dock 整体隐藏（目录内用页面自己的底部浮条）
+      .barHeight(this.homeSelecting || this.homeInFolder ? 0 : DOCK_BAR_HEIGHT)
+      .barOverlap(true)
+      .barPosition(BarPosition.End)
+      .divider({ mode: DividerMode.NONE })
+      .vertical(false)
+      .scrollable(false)
+      // 关闭 Tab 滑动转场：避免标题/空态图标在切页时从右往左闪一下（用户反馈）
+      .animationDuration(0)
+      .cachedMaxCount(4, TabsCacheMode.CACHE_BOTH_SIDE)
+      .barFloatingStyle({
+        // 4 个入口：菜单项 66vp，宿主宽度按 HMTrans 的 76vp/项换算
+        barWidth: { smallWidth: 272, mediumWidth: 304, largeWidth: 340 },
+        barBottomMargin: DOCK_BOTTOM_MARGIN,
+        // 胶囊外不叠色块/遮罩：透明与折射全部交给系统沉浸材质
+        gradientMask: { maskColor: Color.Transparent, maskHeight: 88 },
+        adaptToHandedness: false,
+        systemMaterialEffect: {
+          materialType: hdsMaterial.MaterialType.IMMERSIVE,
+          materialLevel: hdsMaterial.MaterialLevel.EXQUISITE
+        },
+        thermoCtrl: true
+      })
+      .onSelected((index: number) => {
+        if (this.dockTab !== index) {
+          this.dockTab = index;
+        }
+      })
+      .onChange((index: number) => {
+        if (this.dockTab !== index) {
+          this.dockTab = index;
+        }
+      })
+
+      // 开屏动画
+      if (this.splash) {
+        SplashOverlay()
+          .transition(TransitionEffect.OPACITY.animation({ duration: 320, curve: Curve.EaseOut }))
+      }
+
+      // 首次启动隐私同意（参考 HMTrans）：不同意则退出
+      if (this.privacyReady && !this.privacyAccepted) {
+        PrivacyGate({
+          onAgree: () => this.onAgreePrivacy(),
+          onDecline: () => this.onDeclinePrivacy()
+        })
+      }
+
+      // 多选态底部胶囊：收藏 / 删除
+      if (this.homeSelecting && !this.homeInFolder) {
+        SelectionDock({
+          onAction: (action: string) => {
+            AppStorage.setOrCreate('homeAction', action);
+            AppStorage.setOrCreate('homeActionTick',
+              (AppStorage.get<number>('homeActionTick') ?? 0) + 1);
+          }
+        })
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(pal(this.isDark).bg)
+  }
+}

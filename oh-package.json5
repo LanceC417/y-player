@@ -1,0 +1,9 @@
+{
+  "modelVersion": "26.0.0",
+  "name": "y-video",
+  "version": "1.0.0",
+  "description": "Y播放器 · HarmonyOS 7 原生本地视频播放器",
+  "license": "Apache-2.0",
+  "dependencies": {},
+  "devDependencies": {}
+}
