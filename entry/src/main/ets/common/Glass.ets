@@ -13,18 +13,6 @@ export const GLASS_PILL: uiMaterial.Material = new uiMaterial.ImmersiveMaterial(
   lightEffect: {}
 });
 
-// 较厚的材质（需要更强遮挡时用）
-export const GLASS_THIN: uiMaterial.Material = new uiMaterial.ImmersiveMaterial({
-  style: uiMaterial.ImmersiveStyle.THIN,
-  interactive: true,
-  lightEffect: {}
-});
-
-export const GLASS_REGULAR: uiMaterial.Material = new uiMaterial.ImmersiveMaterial({
-  style: uiMaterial.ImmersiveStyle.REGULAR,
-  interactive: false
-});
-
 // 应用级开关被关掉（MaterialState.DISABLE）时材质不生效，需要回落成实色，避免整块透明。
 // 查询失败时按「可用」处理：宁可相信系统材质，也不要退回成一块白板。
 export function glassAvailable(): boolean {
@@ -32,21 +20,5 @@ export function glassAvailable(): boolean {
     return uiMaterial.getMaterialInfo().state !== uiMaterial.MaterialState.DISABLE;
   } catch (err) {
     return true;
-  }
-}
-
-// 当前设备的沉浸光感算力档位（设备定义，不可改）：只用于日志/降级判断。
-export function materialLevelName(): string {
-  try {
-    const level: uiMaterial.MaterialLevel = uiMaterial.getGlobalMaterialLevel();
-    if (level === uiMaterial.MaterialLevel.EXQUISITE) {
-      return 'EXQUISITE';
-    }
-    if (level === uiMaterial.MaterialLevel.GENTLE) {
-      return 'GENTLE';
-    }
-    return 'SMOOTH';
-  } catch (err) {
-    return 'UNKNOWN';
   }
 }

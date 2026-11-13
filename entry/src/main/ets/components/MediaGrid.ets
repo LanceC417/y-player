@@ -5,12 +5,16 @@ import { fmtClock, fmtDate } from './MediaRow';
 import { ThumbnailService } from '../service/ThumbnailService';
 
 // 宫格项：视频封面（首帧）+ 名称 + 时间；有进度/已看完时在封面上加角标并整体置灰。
+// 首页用 scope=true：选中态订阅 AppStorage，避免 LazyForEach 重建。
 @Component
 export struct MediaGrid {
   @StorageLink('isDark') isDark: boolean = true;
+  @StorageLink('homeSelecting') homeSelecting: boolean = false;
+  @StorageLink('homeSelectedUris') homeSelectedUris: string[] = [];
   item: MediaItem = {} as MediaItem;
   selectMode: boolean = false;
   selected: boolean = false;
+  scope: boolean = false;
   progressMs: number = 0;
   durationMs: number = 0;
   finished: boolean = false;
@@ -20,17 +24,26 @@ export struct MediaGrid {
 
   aboutToAppear(): void {
     if (this.item.kind === MediaKind.Video) {
-      const hit: image.PixelMap | undefined = ThumbnailService.cached(this.item.uri);
+      const hit: image.PixelMap | undefined = ThumbnailService.cached(this.item.uri, this.item.modifiedTime);
       if (hit !== undefined) {
         this.thumb = hit;
         return;
       }
-      ThumbnailService.load(this.item.uri, 220, 132).then((pm: image.PixelMap | null) => {
+      // 方形解码 + Contain：竖屏封面保持完整比例，不拉伸/裁满
+      ThumbnailService.load(this.item.uri, 220, 220, this.item.modifiedTime).then((pm: image.PixelMap | null) => {
         if (pm !== null) {
           this.thumb = pm;
         }
       });
     }
+  }
+
+  private inSelectMode(): boolean {
+    return this.scope ? this.homeSelecting : this.selectMode;
+  }
+
+  private isSel(): boolean {
+    return this.scope ? this.homeSelectedUris.includes(this.item.uri) : this.selected;
   }
 
   // 文件目录列表不显示「已看完」；只看进度角标（播完灰化只属于播放页选集）
@@ -58,8 +71,9 @@ export struct MediaGrid {
         Image(this.thumb)
           .width('100%')
           .height(64)
-          .objectFit(ImageFit.Cover)
+          .objectFit(ImageFit.Contain)
           .borderRadius(10)
+          .backgroundColor(pal(this.isDark).surfaceAlt)
       } else {
         Column() {
           Text(this.item.ext.length > 0 ? this.item.ext.toUpperCase() : 'VID')
@@ -73,7 +87,7 @@ export struct MediaGrid {
         .backgroundColor(pal(this.isDark).surfaceAlt)
       }
 
-      if (!this.selectMode && this.badgeText().length > 0) {
+      if (!this.inSelectMode() && this.badgeText().length > 0) {
         Text(this.badgeText())
           .fontSize(10)
           .fontColor('#FFFFFF')
@@ -101,17 +115,19 @@ export struct MediaGrid {
           .textAlign(TextAlign.Center)
           .width('100%')
 
-        Text(fmtDate(this.item.modifiedTime))
+        Text(this.item.unavailable === true
+          ? '授权已失效'
+          : (this.item.transient === true ? '仅本次 · ' + fmtDate(this.item.modifiedTime) : fmtDate(this.item.modifiedTime)))
           .fontSize(10)
-          .fontColor(pal(this.isDark).sub)
+          .fontColor(this.item.unavailable === true ? '#E84026' : pal(this.isDark).sub)
       }
       .width('100%')
       .alignItems(HorizontalAlign.Center)
 
-      if (this.selectMode) {
-        SymbolGlyph(this.selected ? $r('sys.symbol.checkmark_circle_fill') : $r('sys.symbol.checkmark_circle'))
+      if (this.inSelectMode()) {
+        SymbolGlyph(this.isSel() ? $r('sys.symbol.checkmark_circle_fill') : $r('sys.symbol.checkmark_circle'))
           .fontSize(22)
-          .fontColor([this.selected ? pal(this.isDark).accent : pal(this.isDark).sub])
+          .fontColor([this.isSel() ? pal(this.isDark).accent : pal(this.isDark).sub])
           .renderingStrategy(SymbolRenderingStrategy.SINGLE)
           .margin({ top: 2, right: 2 })
       }

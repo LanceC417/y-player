@@ -1,49 +1,71 @@
 import { MediaItem } from '../model/MediaItem';
-import { GLASS_THIN } from '../common/Glass';
 
-// 选集：右侧悬浮单列列表（悬浮层，非全屏）。
-// 语意只有一条：当前正在播放的集 = 整行浅白底 + 白字加粗 + 播放图标；
-// 不再显示进度条/已看完（进度与完成状态属于播放页列表之外的信息，避免和选中态混淆）。
+// 选集：右侧悬浮单列列表。
+// 语意：当前正在播放的集 = 浅白底 + 白字加粗 + 播放图标；已看完 = 灰字 + 「已看完」。
+// 竖屏加宽、底板改为接近不透明，避免和播放画面/播控互相透叠；面板打开时页面会隐藏播控栏。
 @Component
 export struct EpisodePanel {
   @StorageLink('bp') bp: string = 'md';
+  @StorageLink('safeTop') safeTop: number = 0;
   @StorageLink('safeBottom') safeBottom: number = 0;
+  @StorageLink('finishedMap') finishedMap: Record<string, boolean> = {};
   items: MediaItem[] = [];
   currentIdx: number = 0;
   onPick: (idx: number) => void = () => {};
   onClose: () => void = () => {};
+  private scroller: ListScroller = new ListScroller();
+
+  aboutToAppear(): void {
+    setTimeout(() => {
+      try {
+        this.scroller.scrollToIndex(this.currentIdx, false, ScrollAlign.CENTER);
+      } catch (err) {
+        // 列表尚未布局
+      }
+    }, 0);
+  }
+
+  private done(it: MediaItem, idx: number): boolean {
+    return idx !== this.currentIdx && this.finishedMap[it.uri] === true;
+  }
 
   build() {
     Column({ space: 4 }) {
       Row() {
         Text('选集')
-          .fontSize(15)
+          .fontSize(16)
           .fontWeight(FontWeight.Medium)
           .fontColor('#FFFFFF')
           .layoutWeight(1)
         Text('收起')
           .fontSize(13)
           .fontColor('#A8ACB4')
+          .padding({ left: 12, right: 4, top: 10, bottom: 10 })
           .onClick(() => this.onClose())
       }
-      .padding({ left: 14, right: 14, top: 12, bottom: 8 })
+      .padding({ left: 16, right: 12, top: 10 + this.safeTop, bottom: 6 })
 
-      List({ space: 2 }) {
+      List({ scroller: this.scroller, space: 2 }) {
         ForEach(this.items, (it: MediaItem, idx: number) => {
           ListItem() {
             Row({ space: 8 }) {
               Text((idx + 1).toString())
                 .fontSize(12)
                 .fontColor(idx === this.currentIdx ? '#FFFFFF' : '#8F949C')
-                .width(22)
+                .width(24)
                 .textAlign(TextAlign.End)
               Text(it.name)
-                .fontSize(13)
+                .fontSize(14)
                 .fontWeight(idx === this.currentIdx ? FontWeight.Medium : FontWeight.Regular)
-                .fontColor(idx === this.currentIdx ? '#FFFFFF' : '#D7DAE0')
+                .fontColor(idx === this.currentIdx ? '#FFFFFF' : (this.done(it, idx) ? '#7C8088' : '#D7DAE0'))
                 .maxLines(1)
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
                 .layoutWeight(1)
+              if (this.done(it, idx)) {
+                Text('已看完')
+                  .fontSize(9)
+                  .fontColor('#6F747D')
+              }
               if (idx === this.currentIdx) {
                 SymbolGlyph($r('sys.symbol.play_fill'))
                   .fontSize(11)
@@ -52,9 +74,10 @@ export struct EpisodePanel {
               }
             }
             .width('100%')
-            .padding({ left: 8, right: 8, top: 11, bottom: 11 })
+            .padding({ left: 8, right: 8, top: 12, bottom: 12 })
             .borderRadius(8)
             .backgroundColor(idx === this.currentIdx ? '#1FFFFFFF' : Color.Transparent)
+            .opacity(this.done(it, idx) ? 0.8 : 1)
             .onClick(() => this.onPick(idx))
           }
           .padding({ left: 6, right: 6 })
@@ -64,10 +87,13 @@ export struct EpisodePanel {
       .scrollBar(BarState.Off)
       .padding({ bottom: this.safeBottom })
     }
-    .width(this.bp === 'xs' || this.bp === 'sm' ? '46%' : '36%')
+    // 竖屏加宽，避免长剧名被截断；横屏保持窄面板
+    .width(this.bp === 'xs' || this.bp === 'sm' ? '62%' : '36%')
     .height('100%')
-    .backgroundColor('#80000000')
+    // 接近不透明：不再与播放画面/播控文字互相透叠
+    .backgroundColor('#F20B0C0F')
     .border({ width: 0.5, color: '#26FFFFFF' })
-    .systemMaterial(GLASS_THIN)
+    .borderRadius({ topLeft: 18, bottomLeft: 18 })
+    .clip(true)
   }
 }

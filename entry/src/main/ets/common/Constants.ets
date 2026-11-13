@@ -8,7 +8,7 @@ export const LONG_PRESS_SPEED: number = 2.0;
 export const AUTO_HIDE_MS: number = 5000;
 
 // 三种排序（用户口径）：按名称 / 按类型 / 按时间；后两者隐含「自然排序」作为次序条件。
-// 时间 = 最新一次修改或观看。
+// 时间 = 最新一次修改或观看（README/文档已按此口径修正）。
 export enum SortMode {
   Name = 'name',
   Type = 'type',
@@ -48,7 +48,7 @@ export function extOf(name: string): string {
 // 参数来源：HMTrans/apps/harmonyos/entry/src/main/ets/components/BottomDock.ets
 //   barHeight 52 / barBottomMargin 24 / 菜单项 66×44 / 图标 21 / 文字 10 / 宿主高 88
 export const DOCK_BAR_HEIGHT: number = 52;
-// 胶囊下沿到屏幕底的间距（vp）。HMTrans 固定 24，不叠加 safeBottom。
+// 胶囊下沿到屏幕底的间距（vp）。手机 24vp；存在手势条等大安全区时抬起，避免压到系统手势（P2-16）。
 export const DOCK_BOTTOM_MARGIN: number = 24;
 // 页面内容滚到底后与胶囊上沿的间隙（vp）：只高一点点。
 export const DOCK_CONTENT_GAP: number = 12;
@@ -58,7 +58,7 @@ export const DOCK_ITEM_HEIGHT: number = 44;
 export const DOCK_ICON_SIZE: number = 21;
 export const DOCK_LABEL_SIZE: number = 10;
 // 首页头部（Navigation 自定义标题栏）几何（vp）
-// 轮次 7：标题行更紧凑（用户反馈「上下边距太大」），功能栏/搜索栏各占一行由状态决定高度。
+// 标题行更紧凑（用户反馈「上下边距太大」），功能栏/搜索栏各占一行由状态决定高度。
 export const HOME_TITLE_ROW_HEIGHT: number = 42;
 export const HOME_TITLE_TOP: number = 2;
 export const HOME_TITLE_BOTTOM: number = 6;
@@ -80,6 +80,8 @@ export const HOME_PILL_ICON_SIZE: number = 21;
 export const HOME_TITLE_ICON_BUTTON: number = 36;
 export const HOME_SORT_PILL_WIDTH: number = 170;
 
-export function dockInset(_safeBottom: number): number {
-  return DOCK_BOTTOM_MARGIN + DOCK_BAR_HEIGHT + DOCK_CONTENT_GAP;
+// 底部胶囊让位：safeBottom 大于 24 时按安全区抬起（2in1 / 手势导航设备不压系统条）
+export function dockInset(safeBottom: number): number {
+  const margin: number = Math.max(DOCK_BOTTOM_MARGIN, safeBottom + 8);
+  return margin + DOCK_BAR_HEIGHT + DOCK_CONTENT_GAP;
 }

@@ -1,6 +1,7 @@
 # 混淆规则（release 构建启用）
-# 保留日志与枚举名称，便于真机排查；其余按默认混淆。
--keep
+# ArkGuard 的 -keep 接收的是「文件/目录路径」，不是类名/枚举名。
+# 需要按名字保留时用 -keep-global-name / -keep-property-name（本工程只保留日志与枚举名，便于真机排查）。
+-keep-global-name
 YLogger
 SortMode
 DockTab

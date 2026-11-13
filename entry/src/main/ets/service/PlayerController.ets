@@ -1,6 +1,6 @@
 import { media } from '@kit.MediaKit';
 import { avSession as AVSessionManager } from '@kit.AVSessionKit';
-import { common } from '@kit.AbilityKit';
+import { common, wantAgent } from '@kit.AbilityKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { YLogger } from '../common/YLogger';
@@ -14,6 +14,9 @@ export interface PlayerCallbacks {
   onDuration?: (ms: number) => void;
   onComplete?: () => void;
   onError?: (msg: string) => void;
+  // 播控中心「上一集 / 下一集」由页面决定播放列表的临接关系
+  onNext?: () => void;
+  onPrev?: () => void;
 }
 
 // 系统清单内格式（mp4/m4v/mkv/ts/flv）走 AVPlayer；MOV/AVI 见 DemuxPlayer。
@@ -23,6 +26,9 @@ export class PlayerController {
   private session?: AVSessionManager.AVSession;
   private file?: fs.File;
   private currentUri: string = '';
+  // 每次 load / release 自增：旧 player 的异步回调一律丢弃（P1-2）
+  private generation: number = 0;
+  private pendingSpeed: number = 1.0;
   state: string = 'idle';
   duration: number = 0;
   time: number = 0;
@@ -36,66 +42,133 @@ export class PlayerController {
   cb?: PlayerCallbacks;
 
   async load(uri: string, surfaceId: string, resumeMs: number): Promise<void> {
-    await this.release();
+    const gen: number = ++this.generation;
+    await this.releaseResources();
+    if (gen !== this.generation) {
+      return;
+    }
     this.currentUri = uri;
-    this.file = await fs.open(uri, fs.OpenMode.READ_ONLY);
+    const file: fs.File = await fs.open(uri, fs.OpenMode.READ_ONLY);
+    if (gen !== this.generation) {
+      try {
+        fs.closeSync(file);
+      } catch (err) {
+        // 忽略
+      }
+      return;
+    }
+    this.file = file;
     this.surfaceId = surfaceId;
     const player: media.AVPlayer = await media.createAVPlayer();
-    this.avPlayer = player;
-    YLogger.info(TAG + ': load surfaceId=' + surfaceId.length + ' chars');
-    player.fdSrc = { fd: this.file.fd };
-    player.on('stateChange', async (st: string) => {
-      this.state = st;
-      this.cb?.onState?.(st);
-      if (st === 'initialized') {
-        // initialized 之后、prepare 之前绑定 surface（此时才允许设置，且不会被丢弃）
-        if (this.surfaceId.length > 0) {
-          try {
-            player.surfaceId = this.surfaceId;
-            YLogger.info(TAG + ': surface bound at initialized');
-          } catch (err) {
-            YLogger.error(TAG + ': bind surface at initialized failed: ' + (err as Error).message);
-          }
-        }
-        await player.prepare();
-      } else if (st === 'prepared') {
-        this.duration = player.duration;
-        this.cb?.onDuration?.(player.duration);
-        // videoScaleType 只能在 prepared 之后设置（initialized 阶段会报 unsupported）
-        try {
-          player.videoScaleType = media.VideoScaleType.VIDEO_SCALE_TYPE_SCALED_ASPECT;
-        } catch (err) {
-          YLogger.warn(TAG + ': videoScaleType failed: ' + (err as Error).message);
-        }
-        try {
-          this.videoWidth = player.width;
-          this.videoHeight = player.height;
-        } catch (err) {
-          // 部分版本不提供尺寸
-        }
-        YLogger.info(TAG + ': prepared duration=' + player.duration +
-          ' size=' + this.videoWidth + 'x' + this.videoHeight);
-        if (resumeMs > 0 && resumeMs < player.duration) {
-          await player.seek(resumeMs);
-        }
-        await player.play();
-        await this.syncSession();
-      } else if (st === 'completed') {
-        this.cb?.onComplete?.();
+    if (gen !== this.generation) {
+      try {
+        await player.release();
+      } catch (err) {
+        // 忽略
       }
+      return;
+    }
+    this.avPlayer = player;
+    this.state = 'initializing';
+    YLogger.info(TAG + ': load surfaceId=' + surfaceId.length + ' chars');
+
+    // 先注册监听再设源：initialized 事件若在注册前到达，prepare 永远不会被调用（P1-20）
+    player.on('stateChange', (st: string) => {
+      this.handleState(gen, player, st, resumeMs).catch((err: Error) => {
+        this.fail(gen, err.message);
+      });
     });
     player.on('timeUpdate', (t: number) => {
+      if (gen !== this.generation) {
+        return;
+      }
       this.time = t;
       this.cb?.onTime?.(t);
+      // 播控中心进度与锁屏进度同步（约 1s 一次，AVSession 自身会节流）
+      this.syncSession().catch(() => {});
     });
     player.on('durationUpdate', (d: number) => {
+      if (gen !== this.generation) {
+        return;
+      }
       this.duration = d;
       this.cb?.onDuration?.(d);
     });
     player.on('error', (err: BusinessError) => {
-      YLogger.error(`${TAG} error: ${err.message}`);
-      this.cb?.onError?.(err.message);
+      this.fail(gen, err.message);
     });
+
+    player.fdSrc = { fd: file.fd };
+  }
+
+  private async handleState(gen: number, player: media.AVPlayer, st: string, resumeMs: number): Promise<void> {
+    if (gen !== this.generation || player !== this.avPlayer) {
+      // 旧 player 的回调：不更新 UI、不再操作播放器
+      return;
+    }
+    this.state = st;
+    YLogger.info(TAG + ': state=' + st);
+    if (st === 'initialized') {
+      if (this.surfaceId.length > 0) {
+        try {
+          player.surfaceId = this.surfaceId;
+          YLogger.info(TAG + ': surface bound at initialized');
+        } catch (err) {
+          YLogger.error(TAG + ': bind surface at initialized failed: ' + (err as Error).message);
+        }
+      }
+      await player.prepare();
+      return;
+    }
+    if (st === 'prepared') {
+      this.duration = player.duration;
+      // 尺寸必须在通知 UI 之前写入：PlayerPage 在 onState('prepared') 里建 PiP 窗口（P1-9）
+      try {
+        this.videoWidth = player.width;
+        this.videoHeight = player.height;
+      } catch (err) {
+        // 部分版本不提供尺寸
+      }
+      this.cb?.onDuration?.(player.duration);
+      try {
+        player.videoScaleType = media.VideoScaleType.VIDEO_SCALE_TYPE_SCALED_ASPECT;
+      } catch (err) {
+        YLogger.warn(TAG + ': videoScaleType failed: ' + (err as Error).message);
+      }
+      YLogger.info(TAG + ': prepared duration=' + player.duration +
+        ' size=' + this.videoWidth + 'x' + this.videoHeight);
+      this.cb?.onState?.(st);
+      if (this.pendingSpeed !== 1.0) {
+        await this.applySpeed(player, this.pendingSpeed);
+      }
+      if (resumeMs > 0 && resumeMs < player.duration) {
+        await player.seek(resumeMs);
+      }
+      await player.play();
+      await this.syncSession();
+      return;
+    }
+    if (st === 'completed') {
+      this.cb?.onState?.(st);
+      this.cb?.onComplete?.();
+      await this.syncSession();
+      return;
+    }
+    if (st === 'playing' || st === 'paused' || st === 'stopped') {
+      this.cb?.onState?.(st);
+      await this.syncSession();
+      return;
+    }
+    this.cb?.onState?.(st);
+  }
+
+  private fail(gen: number, message: string): void {
+    if (gen !== this.generation) {
+      return;
+    }
+    YLogger.error(TAG + ' error: ' + message);
+    this.state = 'error';
+    this.cb?.onError?.(message);
   }
 
   // XComponent 的 surface 在真机上可能被重建（页面切换/窗口变化），拿到新 id 时重新绑定，
@@ -105,9 +178,7 @@ export class PlayerController {
       return;
     }
     this.surfaceId = surfaceId;
-    // 注意：播放器未绑定过 surface 时不能「切换」，因此这里只在播放中且旧 surface 存在时才重绑；
-    // 首次绑定统一走 initialized 分支。
-    if (this.avPlayer && this.state !== 'idle' && this.state !== 'released') {
+    if (this.avPlayer !== undefined && this.state !== 'idle' && this.state !== 'released') {
       try {
         this.avPlayer.surfaceId = surfaceId;
       } catch (err) {
@@ -117,14 +188,26 @@ export class PlayerController {
   }
 
   async play(): Promise<void> {
-    if (this.avPlayer) {
+    if (this.avPlayer === undefined) {
+      return;
+    }
+    YLogger.info(TAG + ': play()');
+    try {
       await this.avPlayer.play();
+    } catch (err) {
+      YLogger.warn(TAG + ': play failed ' + (err as Error).message);
     }
   }
 
   async pause(): Promise<void> {
-    if (this.avPlayer) {
+    if (this.avPlayer === undefined) {
+      return;
+    }
+    YLogger.info(TAG + ': pause()');
+    try {
       await this.avPlayer.pause();
+    } catch (err) {
+      YLogger.warn(TAG + ': pause failed ' + (err as Error).message);
     }
   }
 
@@ -137,9 +220,16 @@ export class PlayerController {
   }
 
   async seek(ms: number): Promise<void> {
-    if (this.avPlayer && this.duration > 0) {
+    if (this.avPlayer === undefined || this.duration <= 0) {
+      return;
+    }
+    try {
       const target: number = Math.max(0, Math.min(ms, this.duration - 100));
       await this.avPlayer.seek(target);
+      this.time = target;
+      await this.syncSession();
+    } catch (err) {
+      YLogger.warn(TAG + ': seek failed ' + (err as Error).message);
     }
   }
 
@@ -157,15 +247,20 @@ export class PlayerController {
     }
   }
 
+  private async applySpeed(player: media.AVPlayer, speed: number): Promise<void> {
+    try {
+      await player.setSpeed(PlayerController.mapSpeed(speed));
+    } catch (err) {
+      YLogger.warn(TAG + ' setSpeed failed: ' + (err as Error).message);
+    }
+  }
+
   async setSpeed(speed: number): Promise<void> {
     this.speed = speed;
-    if (!this.avPlayer) {
-      return;
-    }
-    try {
-      await this.avPlayer.setSpeed(PlayerController.mapSpeed(speed));
-    } catch (err) {
-      YLogger.warn(`setSpeed failed: ${(err as Error).message}`);
+    this.pendingSpeed = speed;
+    if (this.avPlayer !== undefined && (this.state === 'prepared' || this.state === 'playing' ||
+      this.state === 'paused' || this.state === 'completed')) {
+      await this.applySpeed(this.avPlayer, speed);
     }
     await this.syncSession();
   }
@@ -182,48 +277,143 @@ export class PlayerController {
     }
   }
 
+  // 对外释放：自增 generation，旧回调全部失效
   async release(): Promise<void> {
-    try {
-      if (this.avPlayer) {
-        await this.avPlayer.release();
-        this.avPlayer = undefined;
-      }
-      if (this.file) {
-        fs.closeSync(this.file);
-        this.file = undefined;
-      }
-      await this.session?.destroy();
-      this.session = undefined;
-      this.state = 'idle';
-    } catch (err) {
-      YLogger.warn(`release failed: ${(err as Error).message}`);
-    }
+    this.generation++;
+    await this.releaseResources();
   }
 
-  // 播控中心 / 长按 2x 同步（AVSession，API 26 setSupportedPlaySpeeds）[未验证]。
+  private async releaseResources(): Promise<void> {
+    const player: media.AVPlayer | undefined = this.avPlayer;
+    this.avPlayer = undefined;
+    if (player !== undefined) {
+      try {
+        await player.release();
+      } catch (err) {
+        YLogger.warn(TAG + ': player release failed ' + (err as Error).message);
+      }
+    }
+    if (this.file !== undefined) {
+      try {
+        fs.closeSync(this.file);
+      } catch (err) {
+        // 忽略
+      }
+      this.file = undefined;
+    }
+    if (this.session !== undefined) {
+      try {
+        await this.session.destroy();
+      } catch (err) {
+        // 忽略
+      }
+      this.session = undefined;
+    }
+    this.state = 'idle';
+    this.speed = 1.0;
+    this.pendingSpeed = 1.0;
+  }
+
+  // 播控中心 / 长按 2x 同步（AVSession）：注册完整命令监听，否则控制中心点暂停不生效（P1-1）。
   async initSession(ctx: common.UIAbilityContext, title: string): Promise<void> {
     try {
-      this.session = await AVSessionManager.createAVSession(ctx, 'yvideo-session', 'video');
+      if (this.session !== undefined) {
+        try {
+          await this.session.destroy();
+        } catch (err) {
+          // 忽略
+        }
+        this.session = undefined;
+      }
+      const session: AVSessionManager.AVSession = await AVSessionManager.createAVSession(ctx, 'yvideo-session', 'video');
+      this.session = session;
       const meta: AVSessionManager.AVMetadata = {
         assetId: this.currentUri,
         title: title
       };
-      await this.session.setAVMetadata(meta);
-      await this.session.setSupportedPlaySpeeds(SPEEDS);
-      await this.session.activate();
+      await session.setAVMetadata(meta);
+      await session.setSupportedPlaySpeeds(SPEEDS);
+      await session.activate();
+      this.registerSessionCommands(session);
+      await this.setLaunchAbility(ctx, session);
+      await this.syncSession();
     } catch (err) {
-      YLogger.warn(`avSession init failed: ${(err as Error).message}`);
+      YLogger.warn(TAG + ': avSession init failed: ' + (err as Error).message);
+    }
+  }
+
+  private registerSessionCommands(session: AVSessionManager.AVSession): void {
+    session.on('play', () => {
+      this.play().catch(() => {});
+    });
+    session.on('pause', () => {
+      this.pause().catch(() => {});
+    });
+    session.on('stop', () => {
+      this.pause().catch(() => {});
+    });
+    session.on('seek', (time: number) => {
+      this.seek(time).catch(() => {});
+    });
+    session.on('setSpeed', (speed: number) => {
+      this.setSpeed(speed).catch(() => {});
+    });
+    session.on('playNext', () => {
+      this.cb?.onNext?.();
+    });
+    session.on('playPrevious', () => {
+      this.cb?.onPrev?.();
+    });
+  }
+
+  // 从播控中心点回应用（不设置时点击只回到桌面/无响应）
+  private async setLaunchAbility(ctx: common.UIAbilityContext,
+    session: AVSessionManager.AVSession): Promise<void> {
+    try {
+      const info: wantAgent.WantAgentInfo = {
+        wants: [{ bundleName: ctx.abilityInfo.bundleName, abilityName: 'EntryAbility' }],
+        actionType: wantAgent.OperationType.START_ABILITY,
+        requestCode: 0,
+        actionFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG]
+      };
+      const agent = await wantAgent.getWantAgent(info);
+      await session.setLaunchAbility(agent);
+    } catch (err) {
+      YLogger.warn(TAG + ': setLaunchAbility failed: ' + (err as Error).message);
+    }
+  }
+
+  private playbackState(): AVSessionManager.PlaybackState {
+    switch (this.state) {
+      case 'playing':
+        return AVSessionManager.PlaybackState.PLAYBACK_STATE_PLAY;
+      case 'paused':
+        return AVSessionManager.PlaybackState.PLAYBACK_STATE_PAUSE;
+      case 'completed':
+        return AVSessionManager.PlaybackState.PLAYBACK_STATE_COMPLETED;
+      case 'stopped':
+      case 'released':
+        return AVSessionManager.PlaybackState.PLAYBACK_STATE_STOP;
+      case 'prepared':
+        return AVSessionManager.PlaybackState.PLAYBACK_STATE_PREPARE;
+      default:
+        return AVSessionManager.PlaybackState.PLAYBACK_STATE_INITIAL;
     }
   }
 
   private async syncSession(): Promise<void> {
+    if (this.session === undefined) {
+      return;
+    }
     try {
-      if (this.session) {
-        const ps: AVSessionManager.AVPlaybackState = { state: AVSessionManager.PlaybackState.PLAYBACK_STATE_PLAY };
-        await this.session.setAVPlaybackState(ps);
-      }
+      const ps: AVSessionManager.AVPlaybackState = {
+        state: this.playbackState(),
+        speed: this.speed,
+        position: { elapsedTime: this.time, updateTime: Date.now() }
+      };
+      await this.session.setAVPlaybackState(ps);
     } catch (err) {
-      YLogger.warn(`session sync failed: ${(err as Error).message}`);
+      // 播控中心不可用不影响本地播放
     }
   }
 }

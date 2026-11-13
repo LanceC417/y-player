@@ -1,154 +1,140 @@
-# YPlayer
+# YPlayer（Y播放器）
 
-HarmonyOS 7（API 26+）**原生本地 / 私有网络视频播放器**：无服务端、无片源、无广告、无账号、不改原片；默认不联网，用户可主动连接自己的 NAS / WebDAV / DLNA（V2.0）。
+HarmonyOS 7（API 26）**原生本地视频播放器**：无服务端、无片源、无广告、无账号、不改原片；默认不联网。**不内置任何示例视频**——列表里出现的每个文件都来自你设备上的 Download / 导入目录。
+V2.0 计划在用户主动授权后接入自己的 NAS / WebDAV / DLNA，v1 只做本地播放。
 
-> 项目名：**YPlayer**（目录同名）；bundle 标识仍为 `com.linksc.yvideo`（改包名会导致升级/签名断链）；默认片库目录为 `Download/YPlayer`。
-> 中文名：**Y播放器**。由来：用户 IP「有谱」拼音首字母 yp 易联想到「约炮」，故只取 Y。
+> 项目目录：`YPlayer`；bundle：`com.linksc.yvideo`（改包名会导致升级/签名断链）。
+> 默认片库目录：优先 `Download/YPlayer`。部分设备的 DOWNLOAD 模式只返回应用专属目录；若 `YPlayer` 为空且旧目录（如 `Download/com.linksc.yvideo`）已有片源，会沿用旧目录以避免片库突然变空。设置页显示规则与当前实际路径。
 
 ---
 
-## 文档索引（完整导航见 [`docs/00-文档索引.md`](docs/00-文档索引.md)）
+## 文档索引
 
 | 编号 | 文档 | 内容 |
 |---|---|---|
-| 00 | [`docs/00-文档索引.md`](docs/00-文档索引.md) | **文档导航**：阅读顺序、命名规则、维护规则 |
-| 01 | [`docs/01-决策-决策与偏好总览.md`](docs/01-决策-决策与偏好总览.md) | **先读这个**：命名/品牌、功能决策 D1–D7、UI 偏好、V2.0 决策补录、明确不做 |
-| 02 | [`docs/02-方案-功能方案-v1.md`](docs/02-方案-功能方案-v1.md) | v1 功能基线（FR-01…FR-10、`[未验证]`、验收口径） |
-| 03 | [`docs/03-方案-设备适配-v1.md`](docs/03-方案-设备适配-v1.md) | 设备矩阵、一多断点、形态专项、OS7/API 26 能力 |
-| 04 | [`docs/04-规划-V2.0功能开发手册.md`](docs/04-规划-V2.0功能开发手册.md) | **V2.0 开发基线**：手势/字幕/音轨/网络位置/多端/商业化/验收 |
-| 05 | [`docs/05-调研-竞品功能调研-2026-11-13.md`](docs/05-调研-竞品功能调研-2026-11-13.md) | iOS/Android 播放器拆解、功能矩阵、鸿蒙可行性、设计借鉴 |
-| 06 | [`docs/06-研发-实现说明.md`](docs/06-研发-实现说明.md) | **接手必读**：当前代码真实行为、扫描/导入/删除、播放与隐私 |
-| 07 | [`docs/07-研发-踩坑记录.md`](docs/07-研发-踩坑记录.md) | 构建、文件权限、沉浸光感、布局安全区、交互踩坑 |
-| 08 | [`docs/08-研发-导入方案-讨论稿.md`](docs/08-研发-导入方案-讨论稿.md) | 导入三种方案与安全语义（外部目录只读/移出索引） |
-| 09 | [`docs/09-审核-代码审核报告-2026-11-13.md`](docs/09-审核-代码审核报告-2026-11-13.md) | **代码审核**：8 个 P0、21 个 P1、文档漂移、修复顺序、真机清单 |
-| 10 | [`docs/10-用户-使用说明手册.md`](docs/10-用户-使用说明手册.md) | **用户手册**：安装/片库/播放/字幕/网络位置/FAQ |
-| 11 | [`docs/11-研发-SMB-WebDAV技术Spike计划.md`](docs/11-研发-SMB-WebDAV技术Spike计划.md) | **技术验证**：SMB/WebDAV/本地代理/4K seek 的 5 天 spike 与 go/no-go |
-| — | [`ui/阔直板-v4.html`](ui/阔直板-v4.html) | UI 研究稿（阔直板 Pura X View，744×440 vp） |
-| — | [`ui/icon/`](ui/icon/) | Logo 源文件（抽象 Y monogram：三边等长 120° 等分）。**仅两个源文件**：白底 `y-icon.svg`（＝App 图标）、黑底 `y-icon-dark.svg`；历史设计已全部废弃删除 |
+| 00 | [docs/00-文档索引.md](docs/00-文档索引.md) | 文档导航、阅读顺序、维护规则 |
+| 01 | [docs/01-决策-决策与偏好总览.md](docs/01-决策-决策与偏好总览.md) | **先读**：命名/品牌、D1–D7 功能决策、UI 偏好、明确不做 |
+| 02 | [docs/02-方案-功能方案-v1.md](docs/02-方案-功能方案-v1.md) | v1 功能基线与验收口径 |
+| 03 | [docs/03-方案-设备适配-v1.md](docs/03-方案-设备适配-v1.md) | 设备矩阵、断点、形态专项、OS7/API 26 能力 |
+| 04 | [docs/04-规划-V2.0功能开发手册.md](docs/04-规划-V2.0功能开发手册.md) | V2.0 开发基线 |
+| 05 | [docs/05-调研-竞品功能调研-2026-11-13.md](docs/05-调研-竞品功能调研-2026-11-13.md) | 竞品拆解与功能矩阵 |
+| 06 | [docs/06-研发-实现说明.md](docs/06-研发-实现说明.md) | **接手必读**：当前代码真实行为 |
+| 07 | [docs/07-研发-踩坑记录.md](docs/07-研发-踩坑记录.md) | 构建、权限、沉浸光感、安全区等踩坑 |
+| 08 | [docs/08-研发-导入方案-讨论稿.md](docs/08-研发-导入方案-讨论稿.md) | 导入方案与只读/移出索引的安全语义 |
+| 09 | [docs/09-审核-代码审核报告-2026-11-13.md](docs/09-审核-代码审核报告-2026-11-13.md) | 代码审核 + **本次修复记录与未完成项** |
+| 10 | [docs/10-用户-使用说明手册.md](docs/10-用户-使用说明手册.md) | 用户手册 |
+| 11 | [docs/11-研发-SMB-WebDAV技术Spike计划.md](docs/11-研发-SMB-WebDAV技术Spike计划.md) | SMB/WebDAV 技术验证计划 |
+| — | [ui/阔直板-v4.html](ui/阔直板-v4.html) | UI 研究稿 |
+| — | [ui/icon/](ui/icon/) | Logo 源文件（白底 / 黑底） |
 
 ---
 
-## 功能范围（摘要，细节见功能方案）
+## 当前能力（与代码一致）
 
-- **D1** 默认 `Download/YPlayer` + 递归文件树；系统选择器 / 图库 / 系统分享三条导入入口统一进索引。
-- **D2** MOV/AVI 必须硬保证：系统清单内格式走 `AVPlayer`；MOV/AVI 走**自研 demuxer + 系统硬解 + XComponent**（独立开源）。
-- **D3** 纯 ArkTS `Intl.Collator` 自然排序；同一份排序结果同时驱动列表与连播。
-- **D4** 最后一集停止、记录进度、支持小窗播放。
-- **D5** 系统媒体音量（`AVVolumePanel`）+ 应用音量单独调节（双通道）。
-- **D6** 已降级：先前「画面色块」源自片源本身，非播放器造成，**不必特意强调**；v1 播放永远等于片源清晰度，画质增强延后。
-- **D7** 画中画、闪控窗、碰一碰、平行视界 v1 全接入。
+| 能力 | 状态 | 说明 |
+|---|---|---|
+| 系统清单格式播放 | ✅ | mp4 / m4v / mkv / ts / flv → `AVPlayer` + XComponent |
+| MOV / AVI | ❌ v1 不内置 | 明确错误页 + 「用系统播放器打开」兜底；Native demuxer 计划 v1.1 |
+| 默认片库 / 递归扫描 | ✅ | DOWNLOAD 模式零点击取目录；taskpool 后台扫描；目录树按 `parentUri` 组装 |
+| 系统选择器导入（文件+文件夹） | ✅ | `DocumentSelectMode.MIXED`；`FILE_ACCESS_PERSIST` 持久授权 |
+| 系统分享导入 | ✅ | `ohos.want.action.sendData` + `systemShare.getSharedData`（旧 `want.uri` 兼容） |
+| 应用接续（D7） | ⚠️ 单机可验证 | `continuable` + `onContinue` 携带 `continueUri/continuePos`；对端按文件名回退匹配；**双设备真机未验证** |
+| 进度 / 收藏 / 最近 | ✅ | `Prefs` 显式落盘；删除目录按前缀清理后代 |
+| 音量 | ✅ | 系统音量（设备按键 / 播控中心）。按用户反馈移除了应用内「应用音量」滑杆，不再自绘音量 UI |
+| AVSession 播控 | ✅ | 命令监听（play/pause/stop/seek/setSpeed/next/prev）+ 完整 `AVPlaybackState` + `setLaunchAbility` |
+| 画中画 PiP | ✅ 代码就绪 | `PiPWindow` 自动小窗 + 控件事件；设备不支持时如实提示；**模拟器未验证** |
+| 双音量 / 倍速 / 长按 2x / 选集 / 自动连播 | ✅ | — |
+| 缩略图 | ✅ | LazyForEach + 并发闸门(3) + LRU(180 张/32MB) + 沙箱落盘缓存 |
+| 隐私合规 | ✅ | 同意前不挂载 Tab、不扫描、不建目录、不处理分享/接续；政策版本 1.1 会触发重新确认 |
+| 多端 | ⚠️ | phone / tablet / 2in1；**tv 已从 deviceTypes 移除**（HdsTabs 在 tv 不可用，无焦点导航） |
 
----
+### 格式支持
 
-## 技术栈与架构
-
-- 语言/框架：ArkTS + ArkUI（Stage 模型），`minAPIVersion = 26`，不做低版本分支。
-- **双路径播放内核**：
-  - 系统清单内格式（mp4/m4v/mkv/ts/flv）→ `AVPlayer`（见 `service/PlayerController.ets`）。
-  - MOV/AVI → **自研 demuxer（容器层）+ `OH_VideoDecoder` Surface 硬解 + XComponent**（见 `service/DemuxPlayer.ets`，Native 层独立仓库）。
-- 模块划分：
-  - `model/`：媒体项结构、自然排序、递归扫描。
-  - `service/`：播放控制、双音量、导入、小窗状态机（None/PiP/FloatView，平台互斥）。
-  - `common/`：主题、断点、常量、`Glass`（API 26 沉浸光感材质实例）。
-  - `components/`：胶囊 Dock、列表/宫格项、矢量图标集 `YIcon`、选集面板。
-  - `pages/`：外壳页 `Index`（四个 Tab 常驻）、首页/收藏/最近/设置、播放页。
-
-> 全部为**可运行实现**，已用本机 DevEco 26.0.0（hvigor 7.26.8 / SDK 26.0.0）编译通过；真机行为按 §真机验证清单核对。
+- 可播：**MP4 / M4V / MKV / TS / FLV**（以系统解码能力为准）。
+- 不可播：**MOV / AVI**（v1 不内置自研内核）。错误页会说明原因并提供系统播放器入口，不会黑屏。
 
 ---
 
-## 项目结构
+## 技术栈与结构
 
-> 项目目录名为 `YPlayer`；默认片库目录为 `Download/YPlayer`。
+- ArkTS + ArkUI（Stage 模型），API 26。
+- 状态入口：`AppStorage`（UI 响应）+ `PersistentStorage`（少量偏好缓存）+ `Prefs`（关键状态显式落盘）。
+- 分层：
 
 ```
-YPlayer/
-├── AppScope/
-│   ├── app.json5
-│   └── resources/base/
-│       ├── element/string.json          # app_name = Y播放器
-│       ├── media/                       # app_icon / foreground / background（Logo）
-│       └── profile/
-├── entry/
-│   ├── oh-package.json5  build-profile.json5  hvigorfile.ts  obfuscation-rules.txt
-│   └── src/main/
-│       ├── module.json5
-│       ├── ets/
-│       │   ├── entryability/EntryAbility.ets
-│       │   ├── common/{YLogger,Constants,Theme,Breakpoint,Glass}.ets
-│       │   ├── model/{MediaItem,Sort,MediaScanner}.ets
-│       │   ├── service/{PlayerController,DemuxPlayer,ImportManager,WindowManager}.ets
-│       │   ├── viewmodel/LibraryVM.ets
-│       │   ├── components/{CapsuleDock,MediaRow,MediaGrid,YIcon,EpisodePanel,ImmersiveButton,ContinueBar}.ets
-│       │   └── pages/{Index,HomePage,PlayerPage,SettingsPage,FavoritesPage,RecentPage}.ets
-│       └── resources/base/{element,color,media,profile}/
-├── docs/                                # 功能方案 / 设备适配 / 决策与偏好
-├── ui/                                  # UI 研究稿 + Logo
-├── build-profile.json5  oh-package.json5  hvigorfile.ts  code-linter.json5  .gitignore
-└── README.md
+entry/src/main/ets/
+├── entryability/EntryAbility.ets     # 生命周期、全屏/安全区、启动编排（AppSession.ready）
+├── common/                           # Constants / Theme / Breakpoint / Glass / Legal / YLogger
+├── model/                            # MediaItem / Sort / MediaScanner / ScanTask(taskpool)
+├── service/                          # PlayerController / DemuxPlayer / ImportManager / FileOps
+│                                     # Prefs / ThumbnailService / AppSession
+├── viewmodel/LibraryVM.ets           # 片库/收藏/最近/进度/音量 + rescan 合并
+├── components/                       # MediaRow / MediaGrid / SelectionDock / EpisodePanel
+│                                     # PrivacyGate / PrivacyPolicyPanel / SplashOverlay / ImmersiveButton
+└── pages/                            # Index（外壳）/ HomePage / PlayerPage / Favorites / Recent / Settings
 ```
+
+> 已删除死代码：`ContinueBar`、`WindowManager`、`DemuxPlayer.nativeLibName`、`LibraryVM.searchIn/rootName/continueRecord` 等。
 
 ---
 
 ## 开发环境与构建
 
-- DevEco Studio 26.0.0+（对应 SDK 26.0.0 / HarmonyOS 7）。
-- 真机/模拟器：API 26 及以上（手机、平板、2in1、智慧屏）。
-- 构建：
-  ```bash
-  # 使用 hvigor（需 Node + DevEco 命令行或 IDE）
-  hvigorw assembleHap --mode debug
-  ```
-- 首次运行需在 DevEco 中配置签名（`build-profile.json5` 的 `signingConfigs` 当前为空，需补）。
+- DevEco Studio 26.0.0+（SDK 26.0.0 / HarmonyOS 7），Node 使用 DevEco 自带版本。
+- 命令行构建（本机验证过）：
+
+```bash
+export DEVECO_SDK_HOME=/Applications/DevEco-Studio.app/Contents/sdk
+NODE=/Applications/DevEco-Studio.app/Contents/tools/node/bin/node
+HVIGOR=/Applications/DevEco-Studio.app/Contents/tools/hvigor/bin/hvigorw.js
+"$NODE" "$HVIGOR" --mode module -p product=default -p module=entry@default assembleHap --no-daemon
+```
+
+产物：`entry/build/default/outputs/default/entry-default-signed.hap`；安装：
+
+```bash
+hdc install -r entry/build/default/outputs/default/entry-default-signed.hap
+```
+
+### 签名说明
+
+- 当前 `build-profile.json5` 内是**本机 DevEco 自动签名（debugKey）**，口令为加密材料，仅用于本地调试。
+- 上架/分发前必须补 release 证书与 profile，并把口令移出仓库（CI secret）。**release 签名目前未配置**。
+- `entry/obfuscation-rules.txt` 已改为 ArkGuard 正确的 `-keep-global-name` 语法。
 
 ---
 
-## 设计约束速览（「要啥样 / 不想要啥样」）
+## 2026-11-13 审核修复结果（摘要）
 
-- ✅ 符合直觉优先：点击呼出上下栏、5s 自动隐藏、进度条可拖、长按 2x 不做特殊颜色标识、选集用列表、返回/功能按钮用沉浸光感圆按钮。
-- ✅ HMTrans 只参考「设置页排列与分块」，不参考其配色/整体风格。
-- ✅ 沉浸光感只作用于 UI 组件，播放 Surface 不施加材质。
-- ✅ 底部悬浮胶囊 Dock：首页 / 收藏 / 最近 / 设置。
-- ❌ 不为「不雷同」改掉主流视频 App 通用范式；❌ 不倒推 UI、不复用旧 UI 版本、不用暖橙（amber 图标底色已弃用）；❌ 阔折叠形态已作废，首版锁定阔直板 Pura X View。
+完整对照见 [docs/09](docs/09-审核-代码审核报告-2026-11-13.md) 的「修复记录」章节。
 
----
+- **8 个 P0 全部处理**：持久授权权限、分享 action/uris + getSharedData + 导入后刷新、返回键退子目录、`continuable` + 对端消费、MOV/AVI 明确报因 + 系统播放器兜底、缩略图风暴（LazyForEach/并发/LRU/落盘）、隐私同意前不扫描、音量按用户反馈回退为系统音量（移除误导性的应用音量滑杆，P0-8 以「不再展示无效控制」收口）。
+- **P1 处理（P1-14 未完成、P1-13 部分完成）**：AVSession 命令与状态、加载 generation/切集竞态、stateChange 异常捕获、scanError 保留、taskpool 扫描、条目 stat、浮层命中、PiP 兜底/尺寸、音量恢复、能力降级（移除 tv / 2in1 隐藏全屏）、初始化 ready、删除后回扫/前缀清理、外部导入默认软删除、进度不被 0 覆盖、rescan 合并/失败保留、前台限流 rescan、Surface 重绑、混淆规则。
+- **P2 处理**：文档漂移、死代码、日志脱敏、深色启动背景、热区、选集自动滚动、全选按可见项、删除确认显示文件名、placeholder 清理、深度提示、dockInset 安全区、稳定 key、隐私版本校验、关于页文案等。
+- **按用户偏好回退**：浅色主题保持原品牌琥珀 `#F0A000`，不为 WCAG 对比度改成深棕；该项作为已知取舍保留。
 
-## 实施状态（v1 首版代码，待真机验证）
+### 用户复核回归修复（2026-11-13 晚）
 
-**已实现（可用）**
-- 应用外壳：`pages/Index.ets` 单页承载四个 Tab（首页/收藏/最近/设置），**Dock 只渲染一次**，切页不重建、不丢 Dock；`router.replaceUrl` 换页方案已废弃。
-- 真全屏：`setWindowLayoutFullScreen(true)` + 系统栏透明 + `safeTop/safeBottom`（由 `getWindowAvoidArea` 换算 vp）让位，页面背景直铺到屏幕边缘，无顶部/底部分割带。
-- 沉浸光感：**底部胶囊 = 一级 `HdsTabs` + `barFloatingStyle`**，参数逐项对齐本地 HMTrans（宿主 88 / barHeight 52 / barBottomMargin 24 / 菜单项 66×44 / 图标 21 / 文字 10 / 透明 gradientMask / **IMMERSIVE + EXQUISITE** / thermoCtrl）；真实页面直接作为 `TabContent`（整页即材质采样宿主），选中态只做颜色高亮、无背景色/光晕；**不做模拟器材质降级**（EXQUISITE 才有折射、边缘光与点击点光源）。页面切换动效 280ms。首页「导入｜排序｜显示」放进 **Navigation 自定义标题栏**（标题栏透明 + `Material.empty`），三个胶囊挂 `ImmersiveMaterial(THIN + interactive + lightEffect)` —— 官方文档规定普通内容区的 `systemMaterial` 不生效，只有 Navigation 标题栏 / Tabs 底部 TabBar 内的组件才生效；同时**不设置** `backgroundColor`/`backgroundBlurStyle`（会盖住材质层）。`module.json5` 保持应用级 `ohos.arkui.UIMaterial.state = enable`。
-- 片库首页：`DocumentPickerMode.DOWNLOAD` 零点击建 `Download/YPlayer` + `fs.listFile` 递归扫描；文件夹钻取；内容区只放文件/文件夹；空目录显示空状态图标 + 「当前没有内容」；顶部悬浮功能栏 = 导入 / 排序方式（176vp 窄胶囊）/ 显示方式（列表·宫格）；排序下拉用**原生 `Menu/MenuItem`**（`Placement.Bottom`，与胶囊左右对称）。
-- 排序三档：名称 / 导入时间 / 类型；后两者以自然排序为次序条件（`Intl.Collator`）。
-- 播放页：AVPlayer（mp4/m4v/mkv/ts/flv）+ XComponent Surface；点击呼出 / 5s 自动隐藏；可拖进度条；0.5/1/1.5/2 倍速 ＋ 长按 2x（下滑锁定、再下滑取消，中性提示）；选集悬浮半透明面板；自动连播（最后一集停止）；进度持久化；AVVolumePanel ＋ 应用音量双通道；AVSession 播控中心；MOV/AVI 明确报因（绝不静默失败）。
-- 设置页：分类小标题左对齐在卡片上方，卡片行高 56、无分隔线；可修改项（主题 / 默认倍速）用**原生 `Select`**（菜单跟随选择框、选中项主题色，不再点一下切下一项）；动作行用按钮（立即执行 / 待接入）而不是箭头；内容滚到底与胶囊上沿只隔 12vp。
-- 收藏 / 最近：本地星标、播放记录（零账号）。
-- 一多：窗口宽度断点（xs–xl）驱动宫格列数 / 面板宽度 / Dock 宽度 / 留白；`deviceTypes` phone/tablet/2in1/tv；一次开发多端部署。
-- 应用接续：`onContinue` 携带播放状态（对端需装本 App）。
+1. **开屏顺序**：首帧只渲染 logo（静态、无淡入），业务页面在「开屏 600ms + 隐私状态就绪」后才挂载；不再出现「先进页面、再弹 logo」。
+2. **授权失效的幽灵目录**：清数据/撤销授权后，`importFolders` / `externals` 中已不可访问的条目直接从索引移除（toast 说明已移出），不再显示点进去为空的目录。
+3. **播放页 UI**：选集面板恢复为原本验证过的「整屏容器 + 右对齐」布局；移除应用音量滑杆与相关音频覆盖，音量交回系统（设备按键 / 播控中心）。
 
-**桩位（接口就位，真机验证后替换）**
-- 画中画 / 闪控窗：互斥状态机已就位，`PiPWindow` / `floatView` 待真机 SDK 接入（`service/WindowManager.ets`）。
-- 投播 AVCast：入口未挂接；服务卡片未实现；平行视界 easyGo schema 待真机确认。
-- MOV/AVI 自研 Native demuxer：独立仓库，对接接口见 `service/DemuxPlayer.ets`。
-- 图库导入：P1。
+### 用户复核第二轮修复（2026-11-13 深夜）
 
----
+1. **开屏双 logo**：系统启动窗口图标置为透明（只露背景），logo 只由应用首帧 `SplashOverlay` 绘制；启动窗口背景与页面一致（`#F2F3F6 / #0B0C0F`），不再出现两个 logo 重叠错位。
+2. **设置页重复分组**：删除「数据与存储」卡片，隐私入口并入「关于」；「关于」保留数据与网络。
+3. **默认目录**：优先 `Download/YPlayer`；若 YPlayer 为空而旧目录有片源，沿用旧目录避免片库突然变空；设置页显示规则与当前实际路径。
+4. **重新扫描索引**：增加副标题说明用途，扫描后 toast 显示总数与新增/减少数量。
+5. **导入目录消失**：授权失效不再删除条目，改为标记「授权已失效 · 点按重新导入」，重导后进度/收藏保留。
+6. **目录 Dock（保留原设计）**：子目录仍隐藏主 Dock，底部三件套（多选/排序/显示）位置与样式不变；只把它从「满屏浮层」改成布局内兄弟并归零 Dock 渐变遮罩，解决遮挡。踩坑记录见 `docs/07 §25`。
+7. **播放页**：底部按钮字号加大、左右内缩避开圆角；选集面板改为近不透明、竖屏 62%、打开时隐藏播控栏；已看完只在选集面板灰化，文件列表不再灰化。
+8. **完成态**： `MediaRow/MediaGrid` 移除「已看完」置灰；选集面板按 `finishedMap` 显示灰字 + 「已看完」。
 
-## 真机验证清单（P0，`[未验证]`）
+### 剩余 / 未验证
 
-1. `DocumentPickerMode.DOWNLOAD` 在 Phone 零点击创建 `Download/YPlayer` 并递归遍历（§0.1-①）。
-2. MOV/AVI 自研 demuxer 在真机的容器解析 + 系统硬解性能（§0.1-②）。
-3. 应用音量 `setAppVolumePercentage` 的 `APP_INDIVIDUAL` 模式可用性（§0.1-③）。
-4. 本地文件投播到电视的 `file://` URI 远端可达性（§5.3）。
-5. 碰一碰接收端 Phone 无响应 → `getSharedData` 兜底的完整性（§0.1-⑤）。
-
----
-
-## V2.0 规划（详见 `docs/04-规划-V2.0功能开发手册.md`）
-
-**V1.1 内测**：审核 P0 修复、手势、字幕、音轨、画面比例、队列/续播、AVSession/PiP。
-**V1.2 公测**：SMB / WebDAV、文件管理、搜索筛选、继续观看、多端适配。
-**V2.0 正式**：DLNA、接续、投播、离线缓存、TV 完整适配；内测/公测免费，正式版低价付费下载（1–3 元待定）+ 捐赠为主。
-
-**不做**：官方内容/在线影视、账号与云同步、广告/追踪、`AVTranscoder` 转码（改写片源）、内容遮蔽、AI 自动倍速、AI 画质增强（后续版本）、3DGS。
+1. **真机双设备接续**、**真实系统分享面板**、**PiP 自动小窗**、**子目录返回键** 未在模拟器覆盖（模拟器无可用子目录/第二设备；代码路径已实现）。
+2. **P1-13 工程化**：git 已初始化，lint 已扩展；**单元测试仍为 0**，签名口令仍在 `build-profile.json5`。
+3. **P1-14 release 签名**未配置。
+4. **弃用 API**：`router` / `getContext` / `animateTo` 仍有编译告警，迁移到 `Navigation/NavPathStack` 未做（返回键已用深度信号修复，不依赖迁移）。
+5. tv 从 `deviceTypes` 移除；2in1 上 PiP/强制横屏入口已隐藏或给出说明。
+6. 扫描的「超过 8 层」计数在 taskpool 路径下不再上报（回退路径仍上报）。

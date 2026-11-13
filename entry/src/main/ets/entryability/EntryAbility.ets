@@ -4,7 +4,7 @@ import { BusinessError } from '@kit.BasicServicesKit';
 import { YLogger } from '../common/YLogger';
 import { ThemeManager } from '../common/Theme';
 import { BreakpointManager } from '../common/Breakpoint';
-import { ImportManager } from '../service/ImportManager';
+import { AppSession } from '../service/AppSession';
 import { SortMode, normalizeSort } from '../common/Constants';
 import { MediaItem } from '../model/MediaItem';
 import { Prefs } from '../service/Prefs';
@@ -18,7 +18,6 @@ export default class EntryAbility extends UIAbility {
   onCreate(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
     // 持久化状态（本地 Preferences 底座）
     PersistentStorage.persistProp('themeMode', 'system');
-    PersistentStorage.persistProp('appVolume', 100);
     PersistentStorage.persistProp('defaultSpeedIdx', 1);
     PersistentStorage.persistProp('sortMode', SortMode.Name);
     PersistentStorage.persistProp('viewMode', 'list');
@@ -38,46 +37,101 @@ export default class EntryAbility extends UIAbility {
     AppStorage.setOrCreate('refreshTick', 0);
     // 多选态 / 底部胶囊动作桥：每次冷启动复位（避免上次异常退出后底部停在「收藏 / 删除」）
     AppStorage.setOrCreate('homeSelecting', false);
-    AppStorage.setOrCreate('homeSelectedCount', 0);
+    AppStorage.setOrCreate('homeSelectedUris', [] as string[]);
+    AppStorage.setOrCreate('sessionOnlyUris', [] as string[]);
     AppStorage.setOrCreate('homeAction', '');
     AppStorage.setOrCreate('homeActionTick', 0);
+    AppStorage.setOrCreate('homeDirDepth', 0);
+    AppStorage.setOrCreate('continueRequest', '');
+    AppStorage.setOrCreate('scanError', '');
+    AppStorage.setOrCreate('scanTruncated', 0);
+    AppStorage.setOrCreate('homeBackTick', 0);
+    AppStorage.setOrCreate('foregroundTick', 0);
+    AppStorage.setOrCreate('continueTick', 0);
     // 隐私同意状态：默认未就绪 + 未同意，读取落盘值后再放行 UI（避免首帧闪现弹窗）
     AppStorage.setOrCreate('privacyReady', false);
     AppStorage.setOrCreate('privacyAccepted', false);
-    Prefs.init(this.context).then(() => {
-      // 先把观看数据灌回内存，再放行 UI（避免首屏空列表/进度丢失）
-      Prefs.getString('hiddenVer', '0').then((v: string) => {
-        AppStorage.setOrCreate('hiddenVer', Number.parseInt(v));
-      });
-      LibraryVM.hydrate().then(() => {
-        Prefs.getBool('privacyAccepted', false).then((accepted: boolean) => {
-          AppStorage.setOrCreate('privacyAccepted', accepted);
-          AppStorage.setOrCreate('privacyReady', true);
-        });
-      });
-    });
-    // 旧版本持久化过 nameAsc/nameDesc/modified，统一收敛到「名称 / 导入时间 / 类型」三档
+    AppStorage.setOrCreate('cacheDir', this.context.cacheDir);
+    AppStorage.setOrCreate('bundleName', this.context.abilityInfo.bundleName);
+
+    // 旧版本持久化过 nameAsc/nameDesc/modified，统一收敛到「名称 / 时间 / 类型」三档
     AppStorage.setOrCreate('sortMode', normalizeSort(AppStorage.get<string>('sortMode') ?? SortMode.Name));
 
     ThemeManager.detectSystemDark(this.context);
     ThemeManager.apply(this.context);
-    ImportManager.fromShare(want);
+
+    // 冷启动流程统一进 AppSession.ready：Prefs → hydrate → 隐私校验 → 分享/接续
+    AppSession.ready = this.bootstrap(want);
     YLogger.info(`${TAG}: onCreate`);
   }
 
+  // 启动初始化：所有「需要落盘状态」的动作都必须排在它之后（P0-7 / P1-12）
+  private async bootstrap(want: Want): Promise<void> {
+    try {
+      await Prefs.init(this.context);
+      const hiddenVer: string = await Prefs.getString('hiddenVer', '0');
+      AppStorage.setOrCreate('hiddenVer', Number.parseInt(hiddenVer) || 0);
+      await LibraryVM.hydrate();
+    } catch (err) {
+      YLogger.warn(`${TAG}: hydrate failed ${(err as Error).message}`);
+    }
+
+    // 冷启动恢复小设置：force-stop 时 PersistentStorage 可能来不及落盘，Prefs 是显式 flush 的（P2-3）
+    try {
+      const themeRaw: string = await Prefs.getString('themeMode', '');
+      if (themeRaw.length > 0) {
+        AppStorage.setOrCreate('themeMode', themeRaw);
+        ThemeManager.apply(this.context);
+      }
+      const sortRaw: string = await Prefs.getString('sortMode', '');
+      if (sortRaw.length > 0) {
+        AppStorage.setOrCreate('sortMode', normalizeSort(sortRaw));
+      }
+      const viewRaw: string = await Prefs.getString('viewMode', '');
+      if (viewRaw.length > 0) {
+        AppStorage.setOrCreate('viewMode', viewRaw);
+      }
+      const speedRaw: string = await Prefs.getString('defaultSpeedIdx', '');
+      if (speedRaw.length > 0) {
+        const speed: number = Number.parseInt(speedRaw);
+        if (!Number.isNaN(speed)) {
+          AppStorage.setOrCreate('defaultSpeedIdx', speed);
+        }
+      }
+    } catch (err) {
+      YLogger.warn(`${TAG}: restore settings failed ${(err as Error).message}`);
+    }
+
+    let accepted: boolean = false;
+    try {
+      accepted = await AppSession.readPrivacyAccepted();
+    } catch (err) {
+      accepted = false;
+    }
+    AppStorage.setOrCreate('privacyAccepted', accepted);
+    AppStorage.setOrCreate('privacyReady', true);
+
+    // 分享 / 接续：同意前只缓存，不读文件、不建目录
+    await AppSession.handleWant(want);
+  }
+
   onNewWant(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
-    ImportManager.fromShare(want);
+    AppSession.handleWant(want).catch((err: Error) => {
+      YLogger.warn(`${TAG}: onNewWant failed ${err.message}`);
+    });
   }
 
   // 回到前台时复位多选态：多选是临时操作，不应跨后台/恢复遗留（避免底部胶囊停在「收藏 / 删除」）
   onForeground(): void {
     AppStorage.setOrCreate('homeSelecting', false);
+    // 首页据此做一次节流 rescan（P1-19：外部新增文件回到前台能看到）
+    AppStorage.setOrCreate('foregroundTick', (AppStorage.get<number>('foregroundTick') ?? 0) + 1);
   }
 
   // 退到后台时统一落盘一次，保证退出应用不丢观看进度/收藏
   onBackground(): void {
     LibraryVM.persistAll();
-    // 播放页据此：不支持 PiP 的设备退后台暂停（支持 PiP 的会自动进小窗继续播）
+    // 播放页据此：PiP 不可用/未建成时退后台暂停（见 PlayerPage.onAppBg）
     AppStorage.setOrCreate('appBgTick', (AppStorage.get<number>('appBgTick') ?? 0) + 1);
   }
 
@@ -114,6 +168,7 @@ export default class EntryAbility extends UIAbility {
   private applySystemBarStyle(win: window.Window): void {
     const isDark: boolean = AppStorage.get<boolean>('isDark') ?? true;
     const content: string = isDark ? '#FFFFFF' : '#000000';
+    // 2in1 上 setWindowSystemBarProperties 不可用：失败只记日志，不影响内容
     win.setWindowSystemBarProperties({
       statusBarColor: '#00000000',
       statusBarContentColor: content,
@@ -157,13 +212,14 @@ export default class EntryAbility extends UIAbility {
     }
   }
 
-  // 应用接续（D7）：把当前播放状态带给对端；对端必须装同一 App（§设备适配 5.2）。
+  // 应用接续（D7）：把当前播放状态带给对端；没有可接续数据时明确拒绝，而不是无条件 AGREE。
   onContinue(wantParam: Record<string, Object>): AbilityConstant.OnContinueResult {
     const uri: string = AppStorage.get<string>('continueUri') ?? '';
-    if (uri.length > 0) {
-      wantParam['uri'] = uri;
-      wantParam['pos'] = AppStorage.get<number>('continuePos') ?? 0;
+    if (uri.length === 0) {
+      return AbilityConstant.OnContinueResult.REJECT;
     }
+    wantParam['continueUri'] = uri;
+    wantParam['continuePos'] = AppStorage.get<number>('continuePos') ?? 0;
     return AbilityConstant.OnContinueResult.AGREE;
   }
 

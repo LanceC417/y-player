@@ -18,6 +18,7 @@ import { SelectionDock } from '../components/SelectionDock';
 import { SplashOverlay } from '../components/SplashOverlay';
 import { PrivacyGate } from '../components/PrivacyGate';
 import { Prefs } from '../service/Prefs';
+import { AppSession } from '../service/AppSession';
 import { PRIVACY_VERSION } from '../common/Legal';
 
 // 应用外壳：一级 HdsTabs + 系统沉浸光感悬浮胶囊。
@@ -29,9 +30,8 @@ import { PRIVACY_VERSION } from '../common/Legal';
 // 不要为了「模拟器更好看」降成 GENTLE/ADAPTIVE，那会退化成普通毛玻璃并丢掉点击光效。
 // 选中态只做颜色高亮 + 加粗，不铺任何背景色/光晕。
 //
-// 轮次 7：
-//   · 多选态（首页）→ 主 Dock 收起，叠加 SelectionDock（收藏 / 删除）。
-//   · animationDuration(0)：Tabs 的滑动转场会让标题/空态图标「从右往左闪一下」，因此切页改为瞬时切换。
+// 隐私：privacyReady && privacyAccepted 之前不挂载四个 Tab —— 否则 HomePage.aboutToAppear
+// 会立刻扫描 Download 并创建目录，与隐私文案冲突（P0-7）。
 @Entry
 @Component
 struct Index {
@@ -40,22 +40,35 @@ struct Index {
   @StorageLink('safeBottom') safeBottom: number = 0;
   @StorageLink('homeSelecting') homeSelecting: boolean = false;
   @StorageLink('homeInFolder') homeInFolder: boolean = false;
+  @StorageLink('homeDirDepth') homeDirDepth: number = 0;
   @StorageLink('privacyReady') privacyReady: boolean = false;
   @StorageLink('privacyAccepted') privacyAccepted: boolean = false;
   @State dockTab: number = 0;
-  @State splash: boolean = true;
+  @State splashDone: boolean = false;
 
+  // 启动窗口图标已置为透明，logo 只由应用首帧绘制：
+  // 「系统窗口仅背景 → 首帧 logo → 页面」顺序，避免两个 logo 重叠错位。
   aboutToAppear(): void {
-    // 开屏动画：短暂展示后淡出（真正的内容在下面已经渲染好，避免白屏）
     setTimeout(() => {
-      this.splash = false;
-    }, 780);
+      this.splashDone = true;
+    }, 500);
   }
 
-  private onAgreePrivacy(): void {
+  private showSplash(): boolean {
+    return !this.splashDone || !this.privacyReady;
+  }
+
+  private async onAgreePrivacy(): Promise<void> {
+    // 先落盘再放行：同意后立刻强杀也不应再次弹窗（P2-25）；政策版本一并写入（P2-6）
+    try {
+      await Prefs.setBool('privacyAccepted', true);
+      await Prefs.setString('privacyVersion', PRIVACY_VERSION);
+    } catch (err) {
+      // 落盘失败也要放行本次使用
+    }
     this.privacyAccepted = true;
-    Prefs.setBool('privacyAccepted', true);
-    Prefs.setString('privacyVersion', PRIVACY_VERSION);
+    // 同意前缓存的分享 / 接续在这里补偿处理（P0-7）
+    await AppSession.onPrivacyAccepted();
     this.explainPermission();
   }
 
@@ -100,10 +113,14 @@ struct Index {
     this.homeSelecting = false;
   }
 
-  // 返回键：多选态下先退出多选（页面级生命周期，UIAbility.onBackPressed 在 API 26 已不作为首选）
+  // 返回键：先退多选 → 再退子目录 → 最后才退出应用（P0-3）
   onBackPress(): boolean {
     if (this.homeSelecting) {
       this.homeSelecting = false;
+      return true;
+    }
+    if (this.homeDirDepth > 0) {
+      AppStorage.setOrCreate('homeBackTick', (AppStorage.get<number>('homeBackTick') ?? 0) + 1);
       return true;
     }
     return false;
@@ -140,115 +157,122 @@ struct Index {
     .accessibilityDescription('切换到' + label + '页')
   }
 
+  @Builder
+  tabs() {
+    HdsTabs({ barPosition: BarPosition.End, index: this.dockTab }) {
+      TabContent() {
+        Column() {
+          HomePage({ bottomInset: this.contentInset() })
+        }
+        .width('100%')
+        .height('100%')
+        .padding({ top: this.safeTop })
+      }
+      .backgroundColor(pal(this.isDark).bg)
+      .tabBar(this.tabItem(0, '首页', $r('sys.symbol.house_fill')))
+
+      TabContent() {
+        Column() {
+          FavoritesPage({ bottomInset: this.contentInset() })
+        }
+        .width('100%')
+        .height('100%')
+        .padding({ top: this.safeTop })
+      }
+      .backgroundColor(pal(this.isDark).bg)
+      .tabBar(this.tabItem(1, '收藏', $r('sys.symbol.star_fill')))
+
+      TabContent() {
+        Column() {
+          RecentPage({ bottomInset: this.contentInset() })
+        }
+        .width('100%')
+        .height('100%')
+        .padding({ top: this.safeTop })
+      }
+      .backgroundColor(pal(this.isDark).bg)
+      .tabBar(this.tabItem(2, '最近', $r('sys.symbol.clock_fill')))
+
+      TabContent() {
+        Column() {
+          SettingsPage({ bottomInset: this.contentInset() })
+        }
+        .width('100%')
+        .height('100%')
+        .padding({ top: this.safeTop })
+      }
+      .backgroundColor(pal(this.isDark).bg)
+      .tabBar(this.tabItem(3, '设置', $r('sys.symbol.gearshape_fill')))
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(pal(this.isDark).bg)
+    .barMode(BarMode.Fixed)
+    // 多选态：主胶囊收起（高度归零），由 SelectionDock 接管底部
+    // 多选态（根目录）由 SelectionDock 接管；进入子目录后主 Dock 整体隐藏（目录内用页面自己的底部浮条）
+    // 原设计：子目录隐藏主 Dock（由页面底部三件套接管），多选态也收起
+    .barHeight(this.homeSelecting || this.homeInFolder ? 0 : DOCK_BAR_HEIGHT)
+    .barOverlap(true)
+    .barPosition(BarPosition.End)
+    .divider({ mode: DividerMode.NONE })
+    .vertical(false)
+    .scrollable(false)
+    // 关闭 Tab 滑动转场：避免标题/空态图标在切页时从右往左闪一下（用户反馈）
+    .animationDuration(0)
+    .cachedMaxCount(4, TabsCacheMode.CACHE_BOTH_SIDE)
+    .barFloatingStyle({
+      // 4 个入口：菜单项 66vp，宿主宽度按 HMTrans 的 76vp/项换算
+      barWidth: { smallWidth: 272, mediumWidth: 304, largeWidth: 340 },
+      barBottomMargin: DOCK_BOTTOM_MARGIN,
+      // 胶囊外不叠色块/遮罩：透明与折射全部交给系统沉浸材质
+      // 子目录隐藏 Dock 时把渐变遮罩高度归零，避免残留一层「背景容器」盖住内容
+      gradientMask: { maskColor: Color.Transparent, maskHeight: this.homeInFolder ? 0 : 88 },
+      adaptToHandedness: false,
+      systemMaterialEffect: {
+        materialType: hdsMaterial.MaterialType.IMMERSIVE,
+        materialLevel: hdsMaterial.MaterialLevel.EXQUISITE
+      },
+      thermoCtrl: true
+    })
+    .onSelected((index: number) => {
+      if (this.dockTab !== index) {
+        this.dockTab = index;
+      }
+    })
+    .onChange((index: number) => {
+      if (this.dockTab !== index) {
+        this.dockTab = index;
+      }
+    })
+  }
+
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      HdsTabs({ barPosition: BarPosition.End, index: this.dockTab }) {
-        TabContent() {
-          Column() {
-            HomePage({ bottomInset: this.contentInset() })
-          }
-          .width('100%')
-          .height('100%')
-          .padding({ top: this.safeTop })
-        }
-        .backgroundColor(pal(this.isDark).bg)
-        .tabBar(this.tabItem(0, '首页', $r('sys.symbol.house_fill')))
-
-        TabContent() {
-          Column() {
-            FavoritesPage({ bottomInset: this.contentInset() })
-          }
-          .width('100%')
-          .height('100%')
-          .padding({ top: this.safeTop })
-        }
-        .backgroundColor(pal(this.isDark).bg)
-        .tabBar(this.tabItem(1, '收藏', $r('sys.symbol.star_fill')))
-
-        TabContent() {
-          Column() {
-            RecentPage({ bottomInset: this.contentInset() })
-          }
-          .width('100%')
-          .height('100%')
-          .padding({ top: this.safeTop })
-        }
-        .backgroundColor(pal(this.isDark).bg)
-        .tabBar(this.tabItem(2, '最近', $r('sys.symbol.clock_fill')))
-
-        TabContent() {
-          Column() {
-            SettingsPage({ bottomInset: this.contentInset() })
-          }
-          .width('100%')
-          .height('100%')
-          .padding({ top: this.safeTop })
-        }
-        .backgroundColor(pal(this.isDark).bg)
-        .tabBar(this.tabItem(3, '设置', $r('sys.symbol.gearshape_fill')))
-      }
-      .width('100%')
-      .height('100%')
-      .backgroundColor(pal(this.isDark).bg)
-      .barMode(BarMode.Fixed)
-      // 多选态：主胶囊收起（高度归零），由 SelectionDock 接管底部
-      // 多选态（根目录）由 SelectionDock 接管；进入子目录后主 Dock 整体隐藏（目录内用页面自己的底部浮条）
-      .barHeight(this.homeSelecting || this.homeInFolder ? 0 : DOCK_BAR_HEIGHT)
-      .barOverlap(true)
-      .barPosition(BarPosition.End)
-      .divider({ mode: DividerMode.NONE })
-      .vertical(false)
-      .scrollable(false)
-      // 关闭 Tab 滑动转场：避免标题/空态图标在切页时从右往左闪一下（用户反馈）
-      .animationDuration(0)
-      .cachedMaxCount(4, TabsCacheMode.CACHE_BOTH_SIDE)
-      .barFloatingStyle({
-        // 4 个入口：菜单项 66vp，宿主宽度按 HMTrans 的 76vp/项换算
-        barWidth: { smallWidth: 272, mediumWidth: 304, largeWidth: 340 },
-        barBottomMargin: DOCK_BOTTOM_MARGIN,
-        // 胶囊外不叠色块/遮罩：透明与折射全部交给系统沉浸材质
-        gradientMask: { maskColor: Color.Transparent, maskHeight: 88 },
-        adaptToHandedness: false,
-        systemMaterialEffect: {
-          materialType: hdsMaterial.MaterialType.IMMERSIVE,
-          materialLevel: hdsMaterial.MaterialLevel.EXQUISITE
-        },
-        thermoCtrl: true
-      })
-      .onSelected((index: number) => {
-        if (this.dockTab !== index) {
-          this.dockTab = index;
-        }
-      })
-      .onChange((index: number) => {
-        if (this.dockTab !== index) {
-          this.dockTab = index;
-        }
-      })
-
-      // 开屏动画
-      if (this.splash) {
+      if (this.showSplash()) {
+        // 首帧只有 logo；系统启动窗口无图标，不会形成双 logo
         SplashOverlay()
-          .transition(TransitionEffect.OPACITY.animation({ duration: 320, curve: Curve.EaseOut }))
-      }
+      } else if (this.privacyReady) {
+        // 隐私同意前不挂载任何业务页面（P0-7）
+        if (this.privacyAccepted) {
+          this.tabs()
 
-      // 首次启动隐私同意（参考 HMTrans）：不同意则退出
-      if (this.privacyReady && !this.privacyAccepted) {
-        PrivacyGate({
-          onAgree: () => this.onAgreePrivacy(),
-          onDecline: () => this.onDeclinePrivacy()
-        })
-      }
-
-      // 多选态底部胶囊：收藏 / 删除
-      if (this.homeSelecting && !this.homeInFolder) {
-        SelectionDock({
-          onAction: (action: string) => {
-            AppStorage.setOrCreate('homeAction', action);
-            AppStorage.setOrCreate('homeActionTick',
-              (AppStorage.get<number>('homeActionTick') ?? 0) + 1);
+          // 多选态底部胶囊：收藏 / 删除（子目录由页面自己的三件套处理）
+          if (this.homeSelecting && !this.homeInFolder) {
+            SelectionDock({
+              onAction: (action: string) => {
+                AppStorage.setOrCreate('homeAction', action);
+                AppStorage.setOrCreate('homeActionTick',
+                  (AppStorage.get<number>('homeActionTick') ?? 0) + 1);
+              }
+            })
           }
-        })
+        } else {
+          // 首次启动隐私同意（参考 HMTrans）：不同意则退出
+          PrivacyGate({
+            onAgree: () => this.onAgreePrivacy(),
+            onDecline: () => this.onDeclinePrivacy()
+          })
+        }
       }
     }
     .width('100%')

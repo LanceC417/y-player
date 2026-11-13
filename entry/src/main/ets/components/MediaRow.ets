@@ -38,20 +38,28 @@ export function metaOf(item: MediaItem): string {
   const ext: string = item.ext.length > 0 ? item.ext.toUpperCase() : 'VIDEO';
   const size: string = fmtSize(item.size);
   const date: string = fmtDate(item.modifiedTime);
-  return size.length > 0 ? ext + ' · ' + size + ' · ' + date : ext + ' · ' + date;
+  let meta: string = size.length > 0 ? ext + ' · ' + size + ' · ' + date : ext + ' · ' + date;
+  if (item.transient === true) {
+    meta += ' · 仅本次';
+  }
+  return meta;
 }
 
 // 列表行：封面（视频首帧）+ 名称 + 元信息；
 // 有进度显示「继续 03:21 / 45:00」，看完显示「已看完」并整体置灰；多选态左侧换成勾选圈。
+// 首页用 scope=true：选中态直接订阅 AppStorage，避免因选中变化让 LazyForEach 整表重建（P2-17）。
 @Component
 export struct MediaRow {
   @StorageLink('isDark') isDark: boolean = true;
+  @StorageLink('homeSelecting') homeSelecting: boolean = false;
+  @StorageLink('homeSelectedUris') homeSelectedUris: string[] = [];
   item: MediaItem = {} as MediaItem;
   isFavorite: boolean = false;
   selectMode: boolean = false;
   selected: boolean = false;
   showFavorite: boolean = false;
   favoriteTappable: boolean = false;
+  scope: boolean = false;
   progressMs: number = 0;
   durationMs: number = 0;
   finished: boolean = false;
@@ -62,12 +70,13 @@ export struct MediaRow {
 
   aboutToAppear(): void {
     if (this.item.kind === MediaKind.Video) {
-      const hit: image.PixelMap | undefined = ThumbnailService.cached(this.item.uri);
+      const hit: image.PixelMap | undefined = ThumbnailService.cached(this.item.uri, this.item.modifiedTime);
       if (hit !== undefined) {
         this.thumb = hit;
         return;
       }
-      ThumbnailService.load(this.item.uri, 160, 108).then((pm: image.PixelMap | null) => {
+      // 用接近方形解码 + Contain 显示：竖屏视频不再被强行裁满成横图
+      ThumbnailService.load(this.item.uri, 160, 160, this.item.modifiedTime).then((pm: image.PixelMap | null) => {
         if (pm !== null) {
           this.thumb = pm;
         }
@@ -75,7 +84,18 @@ export struct MediaRow {
     }
   }
 
+  private inSelectMode(): boolean {
+    return this.scope ? this.homeSelecting : this.selectMode;
+  }
+
+  private isSel(): boolean {
+    return this.scope ? this.homeSelectedUris.includes(this.item.uri) : this.selected;
+  }
+
   private subText(): string {
+    if (this.item.unavailable === true) {
+      return '授权已失效 · 点按重新导入';
+    }
     if (this.item.kind === MediaKind.Folder) {
       return fmtDate(this.item.modifiedTime);
     }
@@ -104,7 +124,7 @@ export struct MediaRow {
           Image(this.thumb)
             .width(56)
             .height(38)
-            .objectFit(ImageFit.Cover)
+            .objectFit(ImageFit.Contain)
             .borderRadius(9)
         } else {
           Text(this.item.ext.length > 0 ? this.item.ext.toUpperCase() : 'VID')
@@ -122,11 +142,11 @@ export struct MediaRow {
 
   build() {
     Row({ space: 14 }) {
-      if (this.selectMode) {
+      if (this.inSelectMode()) {
         Stack() {
-          SymbolGlyph(this.selected ? $r('sys.symbol.checkmark_circle_fill') : $r('sys.symbol.checkmark_circle'))
+          SymbolGlyph(this.isSel() ? $r('sys.symbol.checkmark_circle_fill') : $r('sys.symbol.checkmark_circle'))
             .fontSize(22)
-            .fontColor([this.selected ? pal(this.isDark).accent : pal(this.isDark).sub])
+            .fontColor([this.isSel() ? pal(this.isDark).accent : pal(this.isDark).sub])
             .renderingStrategy(SymbolRenderingStrategy.SINGLE)
         }
         .width(24)
@@ -142,14 +162,15 @@ export struct MediaRow {
           .textOverflow({ overflow: TextOverflow.Ellipsis })
         Text(this.subText())
           .fontSize(11)
-          .fontColor(this.progressMs > 3000 ? pal(this.isDark).accent : pal(this.isDark).sub)
+          .fontColor(this.item.unavailable === true ? '#E84026'
+            : (this.progressMs > 3000 ? pal(this.isDark).accent : pal(this.isDark).sub))
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
       }
       .alignItems(HorizontalAlign.Start)
       .layoutWeight(1)
 
-      if (!this.selectMode) {
+      if (!this.inSelectMode()) {
         if (this.showFavorite && this.isFavorite) {
           if (this.favoriteTappable) {
             Stack() {

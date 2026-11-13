@@ -10,12 +10,15 @@ export interface DeleteResult {
   ok: number;
   fail: number;
   blocked: number;
+  // 外部导入条目：只移出索引、未真正删除磁盘文件（P1-16）
+  soft: number;
   failedUris: string[];
 }
 
 // 文件 / 文件夹的真实删除（多选 → 删除）。
 // 约束：只删除用户明确选中的条目；删除后清理外部索引 / 收藏 / 进度 / 最近并重扫。
-// 「不改原片」指的是不转码、不重封装、不改文件名，用户主动删除不在该约束内。
+// 外部导入（importFolders 及其子项、externals）默认只做「移出索引 + 撤销授权」，
+// 真删磁盘必须由调用方显式 allowDiskDelete=true（P1-16）。
 export class FileOps {
   // 受保护路径：应用工作目录本身，或它的任意上级（例如误导入的 Download 根目录）
   static isProtected(uri: string): boolean {
@@ -26,16 +29,36 @@ export class FileOps {
     return uri === work || work.startsWith(uri + '/');
   }
 
-  static async deleteItems(items: MediaItem[]): Promise<DeleteResult> {
+  // URI 是否属于外部导入（导入文件夹本身 / 其子项 / 外部单文件）
+  static isExternalUri(uri: string): boolean {
+    const folders: string[] = AppStorage.get<string[]>('importFolders') ?? [];
+    for (const f of folders) {
+      if (uri === f || uri.startsWith(f + '/')) {
+        return true;
+      }
+    }
+    const externals: string[] = AppStorage.get<string[]>('externals') ?? [];
+    return externals.includes(uri);
+  }
+
+  static async deleteItems(items: MediaItem[], allowDiskDelete: boolean = false): Promise<DeleteResult> {
     let ok: number = 0;
     let fail: number = 0;
     let blocked: number = 0;
+    let soft: number = 0;
     const removed: string[] = [];
+    const softUris: string[] = [];
     const failedUris: string[] = [];
     for (const it of items) {
       if (FileOps.isProtected(it.uri)) {
         blocked++;
-        YLogger.warn(TAG + ': refuse to delete protected path ' + it.uri);
+        YLogger.warn(TAG + ': refuse to delete protected path ' + MediaScanner.safeUri(it.uri));
+        continue;
+      }
+      if (!allowDiskDelete && FileOps.isExternalUri(it.uri)) {
+        // 外部导入：默认只移出索引，不碰磁盘原文件
+        soft++;
+        softUris.push(it.uri);
         continue;
       }
       const done: boolean = await FileOps.removeOne(it);
@@ -47,12 +70,19 @@ export class FileOps {
         failedUris.push(it.uri);
       }
     }
+    if (softUris.length > 0) {
+      LibraryVM.hideUris(softUris);
+      LibraryVM.forgetUris(softUris);
+    }
     if (removed.length > 0) {
       LibraryVM.forgetUris(removed);
+    }
+    // 只要尝试过删除（成功 / 部分成功 / 失败）就回扫：removeDir 可能已删掉部分子文件（P1-15）
+    if (removed.length > 0 || softUris.length > 0 || failedUris.length > 0) {
       await LibraryVM.rescan();
     }
-    YLogger.info(TAG + ': delete ok=' + ok + ' fail=' + fail + ' blocked=' + blocked);
-    return { ok: ok, fail: fail, blocked: blocked, failedUris: failedUris };
+    YLogger.info(TAG + ': delete ok=' + ok + ' fail=' + fail + ' blocked=' + blocked + ' soft=' + soft);
+    return { ok: ok, fail: fail, blocked: blocked, soft: soft, failedUris: failedUris };
   }
 
   private static async removeOne(item: MediaItem): Promise<boolean> {

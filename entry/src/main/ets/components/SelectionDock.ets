@@ -12,6 +12,7 @@ import {
 // 多选态底部胶囊：只有「收藏 / 删除」两项。
 // 仍然用 HdsTabs + barFloatingStyle 绘制（沉浸光感只在 Tabs 底部 TabBar 等范围内生效），
 // 宿主高度 88、透明遮罩，与主 Dock 同一套参数，切换时观感一致。
+// 只占自身高度：不再铺满全屏 + Transparent，避免点「收藏/删除」穿透到下层列表（P1-7）。
 @Component
 export struct SelectionDock {
   @StorageLink('isDark') isDark: boolean = true;
@@ -46,7 +47,6 @@ export struct SelectionDock {
 
   build() {
     Column() {
-      Blank()
       HdsTabs({ barPosition: BarPosition.End }) {
         TabContent() {
           this.emptyContent()
@@ -83,7 +83,6 @@ export struct SelectionDock {
       })
     }
     .width('100%')
-    .height('100%')
-    .hitTestBehavior(HitTestMode.Transparent)
+    .height(88)
   }
 }

@@ -6,6 +6,7 @@
     { "name": "perm_media_location", "value": "读取媒体文件位置信息" },
     { "name": "perm_float_window", "value": "前台小窗（闪控窗）播放" },
     { "name": "perm_distributed", "value": "应用接续（跨设备续播）" },
+    { "name": "perm_file_persist", "value": "长期保留你导入的文件与文件夹的访问授权（重启后仍可播放）" },
     { "name": "tab_home", "value": "首页" },
     { "name": "tab_favorites", "value": "收藏" },
     { "name": "tab_recent", "value": "最近" },

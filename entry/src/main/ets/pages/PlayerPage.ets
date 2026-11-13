@@ -1,6 +1,6 @@
 import { window, router, PiPWindow } from '@kit.ArkUI';
-import { common } from '@kit.AbilityKit';
-import { AVVolumePanel } from '@kit.AudioKit';
+import { common, Want } from '@kit.AbilityKit';
+import { deviceInfo } from '@kit.BasicServicesKit';
 import { SPEEDS, LONG_PRESS_SPEED, AUTO_HIDE_MS } from '../common/Constants';
 import { MediaItem } from '../model/MediaItem';
 import { PlayerController } from '../service/PlayerController';
@@ -17,7 +17,6 @@ import { EpisodePanel } from '../components/EpisodePanel';
 struct PlayerPage {
   @StorageLink('isDark') isDark: boolean = true;
   @StorageLink('bp') bp: string = 'md';
-  @StorageLink('appVolume') appVolume: number = 100;
   @StorageLink('safeTop') safeTop: number = 0;
   @StorageLink('safeBottom') safeBottom: number = 0;
   @StorageLink('appBgTick') @Watch('onAppBg') appBgTick: number = 0;
@@ -45,8 +44,12 @@ struct PlayerPage {
   private lastSavedMs: number = 0;
   private pendingLoad: boolean = false;
   private resumeMs: number = 0;
+  // 加载令牌：快速切集时只有最后一次 load 能提交结果（P1-2）
+  private loadToken: number = 0;
+  // 本集是否已经成功 load：没有成功过就不要覆盖旧进度（P1-17）
+  private loadedOnce: boolean = false;
   // 控件点击与「点击画面呼出/隐藏控件」的隔离时间戳：
-  // 播控层容器是 Transparent 命中模式，子控件点击会同时落到下层手势层，
+  // 播控层容器会拦截/传递事件，子控件点击会同时落到下层手势层，
   // 不隔离会导致「点选集 → 面板刚打开又被画面点击关掉」。
   private lastUiTap: number = 0;
   // 画中画控制器（首次点「小窗」时创建并复用）
@@ -91,8 +94,11 @@ struct PlayerPage {
   }
 
   aboutToDisappear(): void {
-    this.persistProgress();
-    this.ctrl.release();
+    // 定时器 / 选集面板都要收掉，避免页面销毁后仍触发一次 showControls=false（P2-20/P2-23）
+    this.cancelHide();
+    this.panelOpen = false;
+    this.persistProgress(false);
+    this.ctrl.release().catch(() => {});
     this.exitImmersive();
     this.restoreOrientation();
     if (this.pip !== undefined) {
@@ -116,7 +122,7 @@ struct PlayerPage {
           this.curTime = t;
         }
         if (t - this.lastSavedMs > 5000) {
-          this.persistProgress();
+          this.persistProgress(true);
         }
       },
       onDuration: (d: number) => {
@@ -127,17 +133,25 @@ struct PlayerPage {
       },
       onComplete: () => this.onEnded(),
       onError: (m: string) => {
-        this.errorMsg = m;
+        this.errorMsg = PlayerPage.friendlyError(m);
         this.showControls = true;
-      }
+      },
+      onNext: () => this.nextEpisode(),
+      onPrev: () => this.prevEpisode()
     };
   }
 
-  private currentItem(): MediaItem {
-    return this.list[this.idx];
+  // AVPlayer 的原始错误对用户没有意义：转成可操作的中文提示
+  private static friendlyError(m: string): string {
+    const lower: string = m.toLowerCase();
+    if (lower.includes('prepare') || lower.includes('error status') || lower.includes('unsupported')) {
+      return '文件可能已损坏，或编码/容器不受系统支持。可点「用系统播放器打开」试试。';
+    }
+    return m;
   }
 
   private async loadCurrent(resume: number): Promise<void> {
+    const token: number = ++this.loadToken;
     if (this.list.length === 0) {
       this.errorMsg = '没有可播放的片源';
       return;
@@ -151,43 +165,67 @@ struct PlayerPage {
       return;
     }
     this.errorMsg = '';
+    this.loadedOnce = false;
+    this.resumeMs = resume;
+    this.curTime = resume;
     try {
-      const ctx = getContext(this) as common.UIAbilityContext;
       await this.ctrl.load(item.uri, this.surfaceId, resume);
+      if (token !== this.loadToken) {
+        return;
+      }
+      const ctx = getContext(this) as common.UIAbilityContext;
       await this.ctrl.initSession(ctx, item.name);
+      if (token !== this.loadToken) {
+        return;
+      }
       LibraryVM.recordPlay(item.uri);
+      this.loadedOnce = true;
     } catch (err) {
-      this.errorMsg = `无法打开该文件：${(err as Error).message}`;
+      if (token === this.loadToken) {
+        this.errorMsg = '无法打开该文件：' + (err as Error).message;
+      }
     }
   }
 
   private onXcLoad(): void {
-    this.surfaceId = this.xc.getXComponentSurfaceId();
+    const id: string = this.xc.getXComponentSurfaceId();
+    this.surfaceId = id;
     if (this.pendingLoad) {
       this.pendingLoad = false;
       this.loadCurrent(this.resumeMs);
+    } else {
+      // 横竖屏 / 折叠开合会重建 Surface：必须重新绑定，否则有声音没画面（P1-20）
+      this.ctrl.updateSurface(id);
     }
   }
 
-  private persistProgress(): void {
-    if (this.list.length > 0) {
-      const uri: string = this.list[this.idx].uri;
-      LibraryVM.saveProgress(uri, this.curTime);
-      // 进度到 98% 以上视为看完（列表置灰）；从头重看时再取消
-      const nearEnd: boolean = this.durMs > 10000 && this.curTime >= this.durMs * 0.98;
-      if (nearEnd) {
-        LibraryVM.markFinished(uri, true);
-      } else if (this.curTime < 5000) {
-        LibraryVM.markFinished(uri, false);
-      }
-      AppStorage.setOrCreate('continueUri', uri);
-      AppStorage.setOrCreate('continuePos', this.curTime);
-      this.lastSavedMs = this.curTime;
+  // force=true 时允许把进度写成 0（播完最后一集）；否则 0 进度不覆盖旧续播点（P1-17）
+  private persistProgress(force: boolean): void {
+    if (this.list.length === 0) {
+      return;
     }
+    const uri: string = this.list[this.idx].uri;
+    if (!this.loadedOnce && !force) {
+      return;
+    }
+    if (this.curTime <= 0 && !force) {
+      return;
+    }
+    LibraryVM.saveProgress(uri, this.curTime);
+    // 进度到 98% 以上视为看完（列表置灰）；从头重看时再取消
+    const nearEnd: boolean = this.durMs > 10000 && this.curTime >= this.durMs * 0.98;
+    if (nearEnd) {
+      LibraryVM.markFinished(uri, true);
+    } else if (this.curTime < 5000) {
+      LibraryVM.markFinished(uri, false);
+    }
+    AppStorage.setOrCreate('continueUri', uri);
+    AppStorage.setOrCreate('continuePos', this.curTime);
+    this.lastSavedMs = this.curTime;
   }
 
   private onEnded(): void {
-    this.persistProgress();
+    this.persistProgress(true);
     if (this.list.length > 0) {
       LibraryVM.markFinished(this.list[this.idx].uri, true);
     }
@@ -212,7 +250,7 @@ struct PlayerPage {
     if (!this.hasPrev()) {
       return;
     }
-    this.persistProgress();
+    this.persistProgress(true);
     const target: number = this.idx - 1;
     this.switchTo(target, LibraryVM.progressOf(this.list[target].uri));
   }
@@ -221,7 +259,7 @@ struct PlayerPage {
     if (!this.hasNext()) {
       return;
     }
-    this.persistProgress();
+    this.persistProgress(true);
     const target: number = this.idx + 1;
     this.switchTo(target, LibraryVM.progressOf(this.list[target].uri));
   }
@@ -248,7 +286,7 @@ struct PlayerPage {
       controller.on('stateChange', (state: PiPWindow.PiPState) => {
         if (state === PiPWindow.PiPState.STOPPED) {
           // 用户点小窗上的 X：必须停止播放，否则后台还在出声
-          this.persistProgress();
+          this.persistProgress(true);
           this.ctrl.pause();
         } else if (state === PiPWindow.PiPState.STARTED) {
           this.syncSurface();
@@ -270,9 +308,9 @@ struct PlayerPage {
     }
   }
 
-  // 兜底：设备不支持 PiP 时，退到后台就暂停，避免「退出了还在放」
+  // 兜底：PiP 不可用、或控制器没建成功时，退到后台就暂停，避免「无小窗但后台有声」（P1-8）
   onAppBg(): void {
-    if (!PiPWindow.isPiPEnabled() && this.playing) {
+    if (this.pip === undefined && this.playing) {
       this.ctrl.pause();
     }
   }
@@ -293,7 +331,7 @@ struct PlayerPage {
       }
       await this.pip.startPiP();
       this.scheduleHide();
-      // 关键：起小窗后把应用退到后台（“推出到上一级”），小窗留在桌面上继续播放；
+      // 起小窗后把应用退到后台（“推出到上一级”），小窗留在桌面上继续播放；
       // 之前不退后台 → 页面还停在播放页且画面被小窗拿走，看起来就是黑屏，返回还会把 PiP 关掉。
       setTimeout(() => {
         const ctx2 = getContext(this) as common.UIAbilityContext;
@@ -309,16 +347,25 @@ struct PlayerPage {
   private switchTo(i: number, resume: number): void {
     this.idx = i;
     this.curTime = 0;
+    this.loadedOnce = false;
+    this.loadToken++;
     this.loadCurrent(resume);
     this.scheduleHide();
   }
 
-  private scheduleHide(): void {
+  private cancelHide(): void {
     if (this.hideTimer >= 0) {
       clearTimeout(this.hideTimer);
+      this.hideTimer = -1;
     }
+  }
+
+  private scheduleHide(): void {
+    this.cancelHide();
     this.hideTimer = setTimeout(() => {
       this.showControls = false;
+      // 选集面板跟随控件一起收起（P2-23）
+      this.panelOpen = false;
     }, AUTO_HIDE_MS);
   }
 
@@ -345,8 +392,12 @@ struct PlayerPage {
     if (this.locked || this.errorMsg.length > 0) {
       return;
     }
+    // 控件上的长按不应该触发 2x（P1-7）
+    if (Date.now() - this.lastUiTap < 300) {
+      return;
+    }
     this.boosting = true;
-    this.boostText = `${LONG_PRESS_SPEED.toFixed(1)}× 快进中`;
+    this.boostText = LONG_PRESS_SPEED.toFixed(1) + '× 快进中';
     this.ctrl.beginLongPressBoost();
   }
 
@@ -377,14 +428,17 @@ struct PlayerPage {
       await w.setWindowLayoutFullScreen(true);
       await w.setWindowSystemBarEnable([]);
     } catch (err) {
-      // 沉浸失败不阻塞播放
+      // 2in1 等设备不支持系统栏控制：沉浸失败不阻塞播放
     }
   }
 
   // 退出播放页只恢复系统栏，**不退出全屏布局**：
   // 之前把 layoutFullScreen 关掉，会让 Index 顶部多出一条白边、底部 Dock 整体上移（用户反馈第 6 条）。
-  // 全屏 = 强制横屏（手机横过来看视频）；再点一次回到竖屏
   private async toggleFullscreen(): Promise<void> {
+    if (deviceInfo.deviceType === '2in1') {
+      this.getUIContext().getPromptAction().showToast({ message: '电脑端由窗口系统管理，无需强制横屏' });
+      return;
+    }
     try {
       const ctx = getContext(this) as common.UIAbilityContext;
       const w = await window.getLastWindow(ctx);
@@ -398,6 +452,7 @@ struct PlayerPage {
       this.scheduleHide();
     } catch (err) {
       // 设备不支持强制旋转：保持当前方向
+      this.getUIContext().getPromptAction().showToast({ message: '当前设备不支持强制旋转' });
     }
   }
 
@@ -429,14 +484,32 @@ struct PlayerPage {
     }
   }
 
+  // 系统播放器兜底：MOV/AVI 内置内核未接入时，用户至少能用系统播放器打开（P0-5）
+  private async openWithSystem(): Promise<void> {
+    if (this.list.length === 0) {
+      return;
+    }
+    try {
+      const ctx = getContext(this) as common.UIAbilityContext;
+      const want: Want = {
+        action: 'ohos.want.action.viewData',
+        uri: this.list[this.idx].uri,
+        type: 'video/*'
+      };
+      await ctx.startAbility(want);
+    } catch (err) {
+      this.getUIContext().getPromptAction().showToast({ message: '没有可打开该格式的系统应用' });
+    }
+  }
+
   private fmt(ms: number): string {
     const s: number = Math.floor(ms / 1000);
     const m: number = Math.floor(s / 60);
     const ss: number = s % 60;
-    return `${m.toString().padStart(2, '0')}:${ss.toString().padStart(2, '0')}`;
+    return (m < 10 ? '0' + m : m.toString()) + ':' + (ss < 10 ? '0' + ss : ss.toString());
   }
 
-  // 播控层的圆形按钮：系统材质在播放页（普通页面）不生效，这里用半透明底 + 背景模糊 + 描边，
+  // 播控层的圆形按钮：系统材质在播放页（普通页面）不生效，这里用半透明底 + 描边，
   // 保证在任意画面上都能看清轮廓；尺寸 44，整块可点。
   @Builder
   glassIcon(symbol: Resource, filled: boolean, onTap: () => void, label: string) {
@@ -488,27 +561,18 @@ struct PlayerPage {
     }
     .padding({ left: 16, right: 16, top: 22 + this.safeTop, bottom: 10 })
     .width('100%')
+    // 触控按下即打时间戳：控件点击/长按不会穿透成「点画面」或长按 2x（P1-7）
+    .onTouch((e: TouchEvent) => {
+      if (e.type === TouchType.Down || e.type === TouchType.Up) {
+        this.markUiTap();
+      }
+    })
   }
 
   @Builder
   bottomBar() {
     Column({ space: 6 }) {
-      Row({ space: 10 }) {
-        AVVolumePanel()
-          .height(40)
-        Text('应用音量')
-          .fontSize(11)
-          .fontColor('#DDDDDD')
-        Slider({ value: this.appVolume, min: 0, max: 100, style: SliderStyle.OutSet })
-          .layoutWeight(1)
-          .onChange((v: number, mode: SliderChangeMode) => {
-            if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) {
-              LibraryVM.setAppVolume(Math.round(v));
-            }
-          })
-      }
-      .width('100%')
-
+      // 音量交给系统（设备音量键 / 播控中心），不再自绘「应用音量」滑杆（按用户反馈恢复）
       // 第一行：进度条（未播放轨道加深，当前进度更清楚）
       Row({ space: 8 }) {
         Text(this.fmt(this.curTime)).fontSize(11).fontColor('#DDDDDD')
@@ -520,6 +584,8 @@ struct PlayerPage {
           .onChange((v: number, mode: SliderChangeMode) => {
             if (mode === SliderChangeMode.Begin) {
               this.dragging = true;
+              // 拖动超过 5s 时控件不能自动隐藏（P1-7）
+              this.cancelHide();
             } else if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) {
               this.dragging = false;
               this.curTime = v;
@@ -537,7 +603,7 @@ struct PlayerPage {
       Row({ space: 8 }) {
         Stack() {
           SymbolGlyph($r('sys.symbol.backward_end_fill'))
-            .fontSize(24)
+            .fontSize(26)
             .fontColor([this.hasPrev() ? '#FFFFFF' : '#4DFFFFFF'])
             .renderingStrategy(SymbolRenderingStrategy.SINGLE)
         }
@@ -551,7 +617,7 @@ struct PlayerPage {
 
         Stack() {
           SymbolGlyph(this.playing ? $r('sys.symbol.pause_fill') : $r('sys.symbol.play_fill'))
-            .fontSize(26)
+            .fontSize(28)
             .fontColor(['#FFFFFF'])
             .renderingStrategy(SymbolRenderingStrategy.SINGLE)
         }
@@ -567,7 +633,7 @@ struct PlayerPage {
 
         Stack() {
           SymbolGlyph($r('sys.symbol.forward_end_fill'))
-            .fontSize(24)
+            .fontSize(26)
             .fontColor([this.hasNext() ? '#FFFFFF' : '#4DFFFFFF'])
             .renderingStrategy(SymbolRenderingStrategy.SINGLE)
         }
@@ -581,75 +647,64 @@ struct PlayerPage {
 
         Blank()
 
+        // 文本按钮统一 44 高，热区不小于 44vp（P2-9）
         Text(SPEEDS[this.speedIdx] + '×')
-          .fontSize(12)
+          .fontSize(14)
           .fontColor('#FFFFFF')
+          .height(44)
+          .padding({ left: 8, right: 8 })
           .onClick(() => this.markUiTap())
           .bindMenu(this.speedMenuBuilder)
+          .accessibilityText('倍速')
         Text('选集')
-          .fontSize(12)
+          .fontSize(14)
           .fontColor('#FFFFFF')
+          .height(44)
+          .padding({ left: 8, right: 8 })
           .onClick(() => {
             this.markUiTap();
             this.panelOpen = !this.panelOpen;
             this.scheduleHide();
           })
+          .accessibilityText('选集')
         Text('小窗')
-          .fontSize(12)
+          .fontSize(14)
           .fontColor('#FFFFFF')
+          .height(44)
+          .padding({ left: 8, right: 8 })
           .onClick(() => {
             this.markUiTap();
             this.enterPiP();
           })
-        Stack() {
-          SymbolGlyph(this.landscape ? $r('sys.symbol.exit_full_screen') : $r('sys.symbol.fullscreen'))
-            .fontSize(19)
-            .fontColor(['#FFFFFF'])
-            .renderingStrategy(SymbolRenderingStrategy.SINGLE)
+          .accessibilityText('画中画')
+        if (deviceInfo.deviceType !== '2in1') {
+          Stack() {
+            SymbolGlyph(this.landscape ? $r('sys.symbol.exit_full_screen') : $r('sys.symbol.fullscreen'))
+              .fontSize(21)
+              .fontColor(['#FFFFFF'])
+              .renderingStrategy(SymbolRenderingStrategy.SINGLE)
+          }
+          .width(44)
+          .height(44)
+          .borderRadius(22)
+          .onClick(() => {
+            this.markUiTap();
+            this.toggleFullscreen();
+          })
+          .accessibilityText(this.landscape ? '退出全屏' : '全屏')
         }
-        .width(34)
-        .height(34)
-        .borderRadius(17)
-        .onClick(() => {
-          this.markUiTap();
-          this.toggleFullscreen();
-        })
-        .accessibilityText(this.landscape ? '退出全屏' : '全屏')
       }
       .width('100%')
-      .width('100%')
     }
-    .padding({ left: 12, right: 12, top: 8, bottom: 10 + this.safeBottom })
+    // 左右各留 22vp，避开屏幕圆角；播放/倍速等文字大一号
+    .padding({ left: 22, right: 22, top: 8, bottom: 10 + this.safeBottom })
     .width('100%')
     .linearGradient({ angle: 180, colors: [['#00000000', 0], ['#CC000000', 1]] })
-  }
-
-  @Builder
-  moreMenu() {
-    Menu() {
-      MenuItem({ content: '选集' }).onClick(() => {
-        this.panelOpen = !this.panelOpen;
-        this.scheduleHide();
-      })
-      MenuItem({ content: '小窗播放' }).onClick(() => this.enterPiP())
-      MenuItem({ content: this.landscape ? '退出全屏' : '全屏' }).onClick(() => this.toggleFullscreen())
-      MenuItem({ content: '倍速 0.5×' })
-        .selected(this.speedIdx === 0)
-        .selectIcon(true)
-        .onClick(() => this.setSpeedIndex(0))
-      MenuItem({ content: '倍速 1×' })
-        .selected(this.speedIdx === 1)
-        .selectIcon(true)
-        .onClick(() => this.setSpeedIndex(1))
-      MenuItem({ content: '倍速 1.5×' })
-        .selected(this.speedIdx === 2)
-        .selectIcon(true)
-        .onClick(() => this.setSpeedIndex(2))
-      MenuItem({ content: '倍速 2×' })
-        .selected(this.speedIdx === 3)
-        .selectIcon(true)
-        .onClick(() => this.setSpeedIndex(3))
-    }
+    .onTouch((e: TouchEvent) => {
+      if (e.type === TouchType.Down || e.type === TouchType.Up) {
+        this.markUiTap();
+      }
+    })
   }
 
   private setSpeedIndex(i: number): void {
@@ -662,7 +717,7 @@ struct PlayerPage {
     Menu() {
       ForEach(SPEEDS, (s: number) => {
         MenuItem({
-          content: (s === SPEEDS[this.speedIdx] ? '✓  ' : '') + `${s}×`
+          content: (s === SPEEDS[this.speedIdx] ? '✓  ' : '') + s + '×'
         }).onClick(() => {
           this.speedIdx = SPEEDS.indexOf(s);
           this.ctrl.setSpeed(s);
@@ -702,19 +757,18 @@ struct PlayerPage {
           )
         )
 
-      // 顶部栏 / 底部播控（容器满幅但不拦截空白区触摸）
-      if (this.showControls && !this.locked) {
-        Column() { this.topBar() }
-          .width('100%')
-          .height('100%')
-          .justifyContent(FlexAlign.Start)
-          .hitTestBehavior(HitTestMode.Transparent)
-
-        Column() { this.bottomBar() }
-          .width('100%')
-          .height('100%')
-          .justifyContent(FlexAlign.End)
-          .hitTestBehavior(HitTestMode.Transparent)
+      // 顶部栏 / 底部播控：容器满幅且 Transparent（空白区点击可呼出/隐藏），
+      // 控件条自身 Block，避免点控件时穿透到下层手势层（P1-7）。
+      if (this.showControls && !this.locked && !this.panelOpen) {
+        Column() {
+          this.topBar()
+          Blank()
+          this.bottomBar()
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.SpaceBetween)
+        .hitTestBehavior(HitTestMode.Transparent)
       }
 
       // 长按 2x 中性提示（不做特殊颜色/教学标识）
@@ -753,7 +807,7 @@ struct PlayerPage {
         )
       }
 
-      // 选集悬浮层
+      // 选集悬浮层：宽度只占面板，不铺满整屏
       if (this.panelOpen && !this.locked) {
         Column() {
           EpisodePanel({
@@ -762,23 +816,24 @@ struct PlayerPage {
             onPick: (i: number) => {
               this.panelOpen = false;
               if (i !== this.idx) {
-                this.persistProgress();
+                this.persistProgress(true);
                 this.switchTo(i, 0);
               }
             },
             onClose: () => this.panelOpen = false
           })
         }
+        // 恢复为原本验证过的选集布局：整屏容器 + 右对齐，面板宽度由 EpisodePanel 自己决定
         .width('100%')
         .height('100%')
         .alignItems(HorizontalAlign.End)
         .hitTestBehavior(HitTestMode.None)
       }
 
-      // 错误明示（绝不静默失败）：返回键固定在左上角（原生沉浸光感圆按钮），中间大字提示原因
+      // 错误明示（绝不静默失败）：返回 + 系统播放器兜底 + 中间大字提示原因
       if (this.errorMsg.length > 0) {
         Stack({ alignContent: Alignment.TopStart }) {
-          Row() {
+          Row({ space: 10 }) {
             ImmersiveButton({ glyph: '‹', btnSize: 44, onTap: () => router.back() })
           }
           .width('100%')
@@ -800,12 +855,30 @@ struct PlayerPage {
               .fontColor('#CCCCCC')
               .textAlign(TextAlign.Center)
               .padding({ left: 32, right: 32 })
+            Row({ space: 12 }) {
+              Button('用系统播放器打开')
+                .type(ButtonType.Normal)
+                .height(44)
+                .borderRadius(22)
+                .fontSize(14)
+                .fontColor('#FFFFFF')
+                .backgroundColor('#33FFFFFF')
+                .onClick(() => this.openWithSystem())
+              Button('返回')
+                .type(ButtonType.Normal)
+                .height(44)
+                .borderRadius(22)
+                .fontSize(14)
+                .fontColor('#FFFFFF')
+                .backgroundColor('#1FFFFFFF')
+                .onClick(() => router.back())
+            }
+            .margin({ top: 8 })
           }
           .width('100%')
           .height('100%')
           .justifyContent(FlexAlign.Center)
           .padding({ bottom: this.safeBottom })
-          .hitTestBehavior(HitTestMode.None)
         }
         .width('100%')
         .height('100%')

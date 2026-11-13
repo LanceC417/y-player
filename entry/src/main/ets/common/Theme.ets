@@ -21,6 +21,8 @@ const DARK: Palette = {
 const LIGHT: Palette = {
   bg: '#F2F3F6', surface: '#FFFFFF', surfaceAlt: '#EBEDF1',
   text: '#17181C', sub: '#8A8D95', line: '#E5E7EC',
+  // 品牌琥珀色保持原值（用户明确偏好）：不为 WCAG 对比度改成深棕。
+  // P2-21 的浅色对比度问题作为已知取舍记录在 docs/09 修复记录里。
   accent: '#F0A000', onAccent: '#FFFFFF'
 };
 
