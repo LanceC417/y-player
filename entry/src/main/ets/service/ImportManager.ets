@@ -17,17 +17,30 @@ export class ImportManager {
   // 本次导入中持久授权失败的项数：这些条目只能本次可用（P0-1 不再静默）
   static lastSessionOnly: number = 0;
 
+  // 只选文件（可多选）。文件夹走 pickFolder()：
+  // MIXED 模式下系统选择器没有单个文件夹的勾选态，只能「全选/不选」，用户无法只导入某一个目录。
   static async pickFiles(): Promise<number> {
     ImportManager.skipped = 0;
     const docPicker = new picker.DocumentViewPicker();
     const opts = new picker.DocumentSelectOptions();
     opts.maxSelectNumber = 100;
-    // 文件 + 文件夹混合选择（API 11+，SystemCapability.FileManagement.UserFileService.FolderSelection）
-    if (canIUse('SystemCapability.FileManagement.UserFileService.FolderSelection')) {
-      opts.selectMode = picker.DocumentSelectMode.MIXED;
-    }
+    opts.selectMode = picker.DocumentSelectMode.FILE;
     // 只筛出视频格式，非视频文件在系统选择器里就不可选（避免选中 PDF/备份包等）
     opts.fileSuffixFilters = ['视频 (.mp4, .mkv, .m4v, .mov, .avi, .ts, .flv)|.mp4,.mkv,.m4v,.mov,.avi,.ts,.flv'];
+    const uris: Array<string> = await docPicker.select(opts);
+    return await ImportManager.addExternals(uris);
+  }
+
+  // 单独选一个文件夹：FOLDER 模式下系统选择器会显示单选态（每次最多 1 个目录）。
+  static async pickFolder(): Promise<number> {
+    ImportManager.skipped = 0;
+    if (!canIUse('SystemCapability.FileManagement.UserFileService.FolderSelection')) {
+      throw new Error('当前设备不支持文件夹选择');
+    }
+    const docPicker = new picker.DocumentViewPicker();
+    const opts = new picker.DocumentSelectOptions();
+    opts.maxSelectNumber = 1;
+    opts.selectMode = picker.DocumentSelectMode.FOLDER;
     const uris: Array<string> = await docPicker.select(opts);
     return await ImportManager.addExternals(uris);
   }
@@ -79,13 +92,32 @@ export class ImportManager {
           }
           YLogger.warn(TAG + ': persist folder failed for ' + MediaScanner.safeUri(uri));
         }
-        if (!importFolders.includes(uri)) {
+        // 同一份内容只保留一份：导入父目录时，移除已经单独导入的同一目录/子目录及其子文件，
+        // 避免首页同时出现「VideoH 文件夹」和它内部的 42 个视频。
+        for (let i = importFolders.length - 1; i >= 0; i--) {
+          const f: string = importFolders[i];
+          if (f !== uri && f.startsWith(uri + '/')) {
+            importFolders.splice(i, 1);
+          }
+        }
+        for (let i = externals.length - 1; i >= 0; i--) {
+          const u: string = externals[i];
+          if (u === uri || u.startsWith(uri + '/')) {
+            externals.splice(i, 1);
+          }
+        }
+        // 选中的子目录已被某个父导入目录覆盖：只扫描/授权，不再登记为新的根目录
+        const coveredByParent: boolean = importFolders.some((f: string) => uri !== f && uri.startsWith(f + '/'));
+        if (!coveredByParent && !importFolders.includes(uri)) {
           importFolders.push(uri);
         }
         try {
           const sub: MediaItem[] = await MediaScanner.scan(uri);
           const videoUris: string[] = sub.filter((it: MediaItem) => it.kind === MediaKind.Video).map((it: MediaItem) => it.uri);
-          LibraryVM.unhideUris(videoUris);
+          // 重新导入目录时，目录自身和所有子项（含子目录）都要取消隐藏：
+          // 外部目录的「删除」是移出索引（写入 hiddenUris），只恢复子视频不恢复子目录，
+          // 会导致「重新导入成功但里面的文件夹仍然看不到」。
+          LibraryVM.unhideUris([uri].concat(sub.map((it: MediaItem) => it.uri)));
           added += videoUris.length;
         } catch (err) {
           YLogger.warn(TAG + ': scan imported folder failed: ' + (err as Error).message);
@@ -96,6 +128,10 @@ export class ImportManager {
       if (item === null) {
         // 非视频（格式筛选之外的情况）直接跳过并计数
         ImportManager.skipped++;
+        continue;
+      }
+      // 文件已经在某个导入目录里：只保留父目录那一条，不再作为根目录的外部文件重复出现
+      if (importFolders.some((f: string) => uri.startsWith(f + '/'))) {
         continue;
       }
       // 持久化/激活放在去重之外：重新导入同一个文件时也要重新授权。
@@ -122,6 +158,10 @@ export class ImportManager {
     AppStorage.setOrCreate('externals', externals);
     AppStorage.setOrCreate('importFolders', importFolders);
     AppStorage.setOrCreate('sessionOnlyUris', sessionOnly);
+    // 立即落盘：导入后可能马上被 force-stop/覆盖安装，不能只等 onBackground
+    LibraryVM.persistKey('externals');
+    LibraryVM.persistKey('importFolders');
+    LibraryVM.persistKey('sessionOnlyUris');
     YLogger.info(TAG + ': imported ' + added + ' items, session-only=' + ImportManager.lastSessionOnly);
     return added;
   }

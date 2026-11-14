@@ -102,6 +102,8 @@ struct PlayerPage {
     this.exitImmersive();
     this.restoreOrientation();
     if (this.pip !== undefined) {
+      // 先关自动小窗再 stop：否则页面销毁瞬间系统仍可能自动拉起一个空窗口
+      this.pip.setAutoStartEnabled(false);
       this.pip.stopPiP().catch(() => {});
       this.pip = undefined;
     }
@@ -111,9 +113,14 @@ struct PlayerPage {
     this.ctrl.cb = {
       onState: (s: string) => {
         this.playing = s === 'playing';
+        // 只有真正在播放时才允许系统自动小窗；暂停/播完/出错时关掉。
+        // 否则从后台退出（包括返回键退出）会留下一个无内容的 PiP 窗口。
+        if (this.pip !== undefined) {
+          this.pip.setAutoStartEnabled(this.playing);
+        }
         if (s === 'prepared') {
           this.ctrl.setSpeed(SPEEDS[this.speedIdx]);
-          // 建好 PiP 控制器并开启自动小窗：用户从底部上滑退到桌面时自动进小窗继续播放
+          // 控制器建好后按当前播放状态决定是否自动小窗（onState 里已同步）
           this.prepareAutoPiP();
         }
       },
@@ -225,6 +232,10 @@ struct PlayerPage {
   }
 
   private onEnded(): void {
+    this.playing = false;
+    if (this.pip !== undefined) {
+      this.pip.setAutoStartEnabled(false);
+    }
     this.persistProgress(true);
     if (this.list.length > 0) {
       LibraryVM.markFinished(this.list[this.idx].uri, true);
@@ -282,7 +293,8 @@ struct PlayerPage {
         config.contentHeight = this.ctrl.videoHeight;
       }
       const controller: PiPWindow.PiPController = await PiPWindow.create(config);
-      controller.setAutoStartEnabled(true);
+      // 不在 prepared 时无条件开启：只有 playing 才允许上滑自动小窗
+      controller.setAutoStartEnabled(this.playing);
       controller.on('stateChange', (state: PiPWindow.PiPState) => {
         if (state === PiPWindow.PiPState.STOPPED) {
           // 用户点小窗上的 X：必须停止播放，否则后台还在出声
@@ -308,9 +320,17 @@ struct PlayerPage {
     }
   }
 
-  // 兜底：PiP 不可用、或控制器没建成功时，退到后台就暂停，避免「无小窗但后台有声」（P1-8）
+  // 兜底：只有播放中才允许自动小窗；非播放态退后台直接暂停并关闭自动小窗，
+  // 避免返回退出后留下一个空 PiP 窗口。
   onAppBg(): void {
-    if (this.pip === undefined && this.playing) {
+    if (!this.playing) {
+      if (this.pip !== undefined) {
+        this.pip.setAutoStartEnabled(false);
+      }
+      this.ctrl.pause();
+      return;
+    }
+    if (this.pip === undefined) {
       this.ctrl.pause();
     }
   }
@@ -833,12 +853,6 @@ struct PlayerPage {
       // 错误明示（绝不静默失败）：返回 + 系统播放器兜底 + 中间大字提示原因
       if (this.errorMsg.length > 0) {
         Stack({ alignContent: Alignment.TopStart }) {
-          Row({ space: 10 }) {
-            ImmersiveButton({ glyph: '‹', btnSize: 44, onTap: () => router.back() })
-          }
-          .width('100%')
-          .padding({ left: 16, right: 16, top: 12 + this.safeTop })
-
           Column({ space: 12 }) {
             SymbolGlyph($r('sys.symbol.exclamationmark_circle'))
               .fontSize(44)
@@ -879,6 +893,13 @@ struct PlayerPage {
           .height('100%')
           .justifyContent(FlexAlign.Center)
           .padding({ bottom: this.safeBottom })
+
+          // 左上角返回必须最后声明（Stack 后声明的在上层），否则会被整屏错误信息层挡住
+          Row({ space: 10 }) {
+            ImmersiveButton({ glyph: '‹', btnSize: 44, onTap: () => router.back() })
+          }
+          .width('100%')
+          .padding({ left: 16, right: 16, top: 12 + this.safeTop })
         }
         .width('100%')
         .height('100%')

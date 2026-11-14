@@ -1,7 +1,7 @@
 import { image } from '@kit.ImageKit';
 import { pal } from '../common/Theme';
 import { MediaItem, MediaKind } from '../model/MediaItem';
-import { ThumbnailService } from '../service/ThumbnailService';
+import { ThumbnailService, THUMB_WIDTH, THUMB_HEIGHT } from '../service/ThumbnailService';
 
 function fmtSize(bytes: number): string {
   if (bytes <= 0) {
@@ -46,7 +46,7 @@ export function metaOf(item: MediaItem): string {
 }
 
 // 列表行：封面（视频首帧）+ 名称 + 元信息；
-// 有进度显示「继续 03:21 / 45:00」，看完显示「已看完」并整体置灰；多选态左侧换成勾选圈。
+// 有进度显示「继续 03:21 / 45:00」；多选态左侧换成勾选圈（列表不置灰，完成态只属于播放页选集）。
 // 首页用 scope=true：选中态直接订阅 AppStorage，避免因选中变化让 LazyForEach 整表重建（P2-17）。
 @Component
 export struct MediaRow {
@@ -62,7 +62,6 @@ export struct MediaRow {
   scope: boolean = false;
   progressMs: number = 0;
   durationMs: number = 0;
-  finished: boolean = false;
   onTap: (item: MediaItem) => void = () => {};
   onLongPress: (item: MediaItem) => void = () => {};
   onFavoriteTap: (item: MediaItem) => void = () => {};
@@ -70,13 +69,14 @@ export struct MediaRow {
 
   aboutToAppear(): void {
     if (this.item.kind === MediaKind.Video) {
-      const hit: image.PixelMap | undefined = ThumbnailService.cached(this.item.uri, this.item.modifiedTime);
+      const hit: image.PixelMap | undefined = ThumbnailService.cached(
+        this.item.uri, this.item.modifiedTime, THUMB_WIDTH, THUMB_HEIGHT);
       if (hit !== undefined) {
         this.thumb = hit;
         return;
       }
-      // 用接近方形解码 + Contain 显示：竖屏视频不再被强行裁满成横图
-      ThumbnailService.load(this.item.uri, 160, 160, this.item.modifiedTime).then((pm: image.PixelMap | null) => {
+      // 统一按 16:10 解码；显示端用 Contain：保持原比例，竖屏留左右、横屏留上下，不拉伸不裁切
+      ThumbnailService.load(this.item.uri, THUMB_WIDTH, THUMB_HEIGHT, this.item.modifiedTime).then((pm: image.PixelMap | null) => {
         if (pm !== null) {
           this.thumb = pm;
         }
@@ -111,30 +111,31 @@ export struct MediaRow {
   @Builder
   cover() {
     if (this.item.kind === MediaKind.Folder) {
-      // 文件夹只用图形本身，不铺灰色/彩色底板
-      SymbolGlyph($r('sys.symbol.folder_fill'))
-        .fontSize(44)
-        .fontColor([pal(this.isDark).accent])
-        .renderingStrategy(SymbolRenderingStrategy.SINGLE)
-        .width(56)
-        .height(40)
+      // 文件夹只用图形本身，不铺灰色/彩色底板；封面框同样占 16:10，保证列表对齐
+      Stack() {
+        SymbolGlyph($r('sys.symbol.folder_fill'))
+          .fontSize(44)
+          .fontColor([pal(this.isDark).accent])
+          .renderingStrategy(SymbolRenderingStrategy.SINGLE)
+      }
+      .width(80)
+      .height(50)
     } else {
       Stack() {
         if (this.thumb !== undefined) {
           Image(this.thumb)
-            .width(56)
-            .height(38)
+            .width('100%')
+            .height('100%')
             .objectFit(ImageFit.Contain)
-            .borderRadius(9)
         } else {
           Text(this.item.ext.length > 0 ? this.item.ext.toUpperCase() : 'VID')
             .fontSize(10)
             .fontColor(pal(this.isDark).sub)
         }
       }
-      .width(56)
-      .height(38)
-      .borderRadius(9)
+      .width(80)
+      .height(50)
+      .borderRadius(10)
       .backgroundColor(pal(this.isDark).surfaceAlt)
       .clip(true)
     }

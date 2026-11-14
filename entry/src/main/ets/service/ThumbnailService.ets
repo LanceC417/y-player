@@ -5,6 +5,10 @@ import { YLogger } from '../common/YLogger';
 
 const TAG: string = 'ThumbnailService';
 
+// 统一按 16:10 解码，列表和宫格共用同一份缓存；显示端用 Cover 填满 16:10 封面框。
+export const THUMB_WIDTH: number = 240;
+export const THUMB_HEIGHT: number = 150;
+
 interface ThumbEntry {
   pm: image.PixelMap;
   bytes: number;
@@ -23,8 +27,9 @@ export class ThumbnailService {
   private static active: number = 0;
   private static waiters: Array<() => void> = [];
 
-  static cached(uri: string, mtime: number = 0): image.PixelMap | undefined {
-    const key: string = ThumbnailService.memKey(uri, mtime);
+  static cached(uri: string, mtime: number = 0, width: number = THUMB_WIDTH,
+    height: number = THUMB_HEIGHT): image.PixelMap | undefined {
+    const key: string = ThumbnailService.memKey(uri, mtime, width, height);
     const hit: ThumbEntry | undefined = ThumbnailService.cache.get(key);
     if (hit === undefined) {
       return undefined;
@@ -36,7 +41,7 @@ export class ThumbnailService {
   }
 
   static async load(uri: string, width: number, height: number, mtime: number = 0): Promise<image.PixelMap | null> {
-    const key: string = ThumbnailService.memKey(uri, mtime);
+    const key: string = ThumbnailService.memKey(uri, mtime, width, height);
     const hit: ThumbEntry | undefined = ThumbnailService.cache.get(key);
     if (hit !== undefined) {
       ThumbnailService.cache.delete(key);
@@ -65,7 +70,7 @@ export class ThumbnailService {
       }
       ThumbnailService.put(key, pm);
       // 落盘不阻塞首帧显示
-      ThumbnailService.writeDisk(uri, mtime, pm).catch((err: Error) => {
+      ThumbnailService.writeDisk(uri, mtime, width, height, pm).catch((err: Error) => {
         YLogger.warn(TAG + ': write disk cache failed ' + (err as Error).message);
       });
       return pm;
@@ -81,13 +86,13 @@ export class ThumbnailService {
       file = await fs.open(uri, fs.OpenMode.READ_ONLY);
       gen = await media.createAVImageGenerator();
       gen.fdSrc = { fd: file.fd };
-      // 首帧经常是黑场：优先取 1s 处最近的同步帧，失败再退回首帧
+      // 首帧经常是黑场：优先取 1s 处最近的同步帧，失败再退回首帧。
+      // 只给宽度、不给高度：让系统按原视频比例缩放，避免竖屏封面被拉成 16:10。
+      const params: media.PixelMapParams = { width: width };
       try {
-        return await gen.fetchFrameByTime(
-          1000, media.AVImageQueryOptions.AV_IMAGE_QUERY_CLOSEST_SYNC, { width: width, height: height });
+        return await gen.fetchFrameByTime(1000, media.AVImageQueryOptions.AV_IMAGE_QUERY_CLOSEST_SYNC, params);
       } catch (err) {
-        return await gen.fetchFrameByTime(
-          0, media.AVImageQueryOptions.AV_IMAGE_QUERY_CLOSEST_SYNC, { width: width, height: height });
+        return await gen.fetchFrameByTime(0, media.AVImageQueryOptions.AV_IMAGE_QUERY_CLOSEST_SYNC, params);
       }
     } catch (err) {
       YLogger.warn(TAG + ': fetch failed <file> ' + (err as Error).message);
@@ -112,8 +117,9 @@ export class ThumbnailService {
 
   // ---------------- 内存 LRU ----------------
 
-  private static memKey(uri: string, mtime: number): string {
-    return uri + '|' + mtime;
+  private static memKey(uri: string, mtime: number, width: number, height: number): string {
+    // v2：旧缓存是按固定宽高拉伸的，升级后必须失效重取，否则竖屏封面仍然是变形的
+    return 'v2|' + uri + '|' + mtime + '|' + width + 'x' + height;
   }
 
   private static put(key: string, pm: image.PixelMap): void {
@@ -199,12 +205,12 @@ export class ThumbnailService {
     return dir;
   }
 
-  private static fileOf(uri: string, mtime: number, width: number): string {
+  private static fileOf(uri: string, mtime: number, width: number, height: number): string {
     const dir: string = ThumbnailService.dir();
     if (dir.length === 0) {
       return '';
     }
-    return dir + '/' + ThumbnailService.hash(uri + '|' + mtime + '|' + width) + '.jpg';
+    return dir + '/' + ThumbnailService.hash('v2|' + uri + '|' + mtime + '|' + width + 'x' + height) + '.jpg';
   }
 
   private static hash(s: string): string {
@@ -217,7 +223,7 @@ export class ThumbnailService {
 
   private static async readDisk(uri: string, mtime: number, width: number,
     height: number): Promise<image.PixelMap | null> {
-    const path: string = ThumbnailService.fileOf(uri, mtime, width);
+    const path: string = ThumbnailService.fileOf(uri, mtime, width, height);
     if (path.length === 0) {
       return null;
     }
@@ -226,8 +232,8 @@ export class ThumbnailService {
     try {
       file = await fs.open(path, fs.OpenMode.READ_ONLY);
       source = image.createImageSource(file.fd);
-      const opts: image.DecodingOptions = { desiredSize: { width: width, height: height } };
-      return await source.createPixelMap(opts);
+      // 按缓存图原始尺寸解码：desiredSize 会强制拉伸到指定宽高，竖屏封面会变形。
+      return await source.createPixelMap();
     } catch (err) {
       return null;
     } finally {
@@ -248,9 +254,9 @@ export class ThumbnailService {
     }
   }
 
-  private static async writeDisk(uri: string, mtime: number, pm: image.PixelMap): Promise<void> {
-    const info: image.ImageInfo = pm.getImageInfoSync();
-    const path: string = ThumbnailService.fileOf(uri, mtime, info.size.width);
+  private static async writeDisk(uri: string, mtime: number, width: number, height: number,
+    pm: image.PixelMap): Promise<void> {
+    const path: string = ThumbnailService.fileOf(uri, mtime, width, height);
     if (path.length === 0) {
       return;
     }
@@ -280,16 +286,4 @@ export class ThumbnailService {
     }
   }
 
-  // 目录被删除 / 重新导入时清空对应内存项（避免 mtime 变化后一直用旧图）
-  static releaseAll(): void {
-    for (const entry of ThumbnailService.cache.values()) {
-      try {
-        entry.pm.release();
-      } catch (err) {
-        // 忽略
-      }
-    }
-    ThumbnailService.cache.clear();
-    ThumbnailService.failed.clear();
-  }
 }

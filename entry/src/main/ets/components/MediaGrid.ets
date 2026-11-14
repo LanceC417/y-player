@@ -2,7 +2,7 @@ import { image } from '@kit.ImageKit';
 import { pal } from '../common/Theme';
 import { MediaItem, MediaKind } from '../model/MediaItem';
 import { fmtClock, fmtDate } from './MediaRow';
-import { ThumbnailService } from '../service/ThumbnailService';
+import { ThumbnailService, THUMB_WIDTH, THUMB_HEIGHT } from '../service/ThumbnailService';
 
 // 宫格项：视频封面（首帧）+ 名称 + 时间；有进度/已看完时在封面上加角标并整体置灰。
 // 首页用 scope=true：选中态订阅 AppStorage，避免 LazyForEach 重建。
@@ -24,13 +24,14 @@ export struct MediaGrid {
 
   aboutToAppear(): void {
     if (this.item.kind === MediaKind.Video) {
-      const hit: image.PixelMap | undefined = ThumbnailService.cached(this.item.uri, this.item.modifiedTime);
+      const hit: image.PixelMap | undefined = ThumbnailService.cached(
+        this.item.uri, this.item.modifiedTime, THUMB_WIDTH, THUMB_HEIGHT);
       if (hit !== undefined) {
         this.thumb = hit;
         return;
       }
-      // 方形解码 + Contain：竖屏封面保持完整比例，不拉伸/裁满
-      ThumbnailService.load(this.item.uri, 220, 220, this.item.modifiedTime).then((pm: image.PixelMap | null) => {
+      // 统一按 16:10 解码；显示端用 Contain：保持原比例，竖屏留左右、横屏留上下，不拉伸不裁切
+      ThumbnailService.load(this.item.uri, THUMB_WIDTH, THUMB_HEIGHT, this.item.modifiedTime).then((pm: image.PixelMap | null) => {
         if (pm !== null) {
           this.thumb = pm;
         }
@@ -65,12 +66,12 @@ export struct MediaGrid {
             .renderingStrategy(SymbolRenderingStrategy.SINGLE)
         }
         .width('100%')
-        .height(64)
+        .height('100%')
         .justifyContent(FlexAlign.Center)
       } else if (this.thumb !== undefined) {
         Image(this.thumb)
           .width('100%')
-          .height(64)
+          .height('100%')
           .objectFit(ImageFit.Contain)
           .borderRadius(10)
           .backgroundColor(pal(this.isDark).surfaceAlt)
@@ -81,7 +82,7 @@ export struct MediaGrid {
             .fontColor(pal(this.isDark).sub)
         }
         .width('100%')
-        .height(64)
+        .height('100%')
         .justifyContent(FlexAlign.Center)
         .borderRadius(10)
         .backgroundColor(pal(this.isDark).surfaceAlt)
@@ -98,7 +99,7 @@ export struct MediaGrid {
       }
     }
     .width('100%')
-    .height(64)
+    .aspectRatio(1.6)
     .clip(true)
   }
 

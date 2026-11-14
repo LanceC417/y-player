@@ -1,4 +1,4 @@
-import { MediaItem, MediaOrigin } from '../model/MediaItem';
+import { MediaItem, MediaKind, MediaOrigin } from '../model/MediaItem';
 import { sortMedia } from '../model/Sort';
 import { DEFAULT_DIR_LABEL, normalizeSort } from '../common/Constants';
 import { MediaScanner } from '../model/MediaScanner';
@@ -87,6 +87,24 @@ export class LibraryVM {
       return;
     }
     LibraryVM.migrateHidden();
+    // 旧状态归一：父目录优先。清掉已被父导入目录覆盖的子目录，以及同一文件的 externals 重复项。
+    // 这样即使之前用旧版本导入过 VideoH/黄果/42 个视频，升级后也会收敛成「只保留父目录」。
+    const rawFolders: string[] = AppStorage.get<string[]>('importFolders') ?? [];
+    const normFolders: string[] = rawFolders.filter((f: string) =>
+      !rawFolders.some((g: string) => g !== f && f.startsWith(g + '/')));
+    if (normFolders.length !== rawFolders.length) {
+      AppStorage.setOrCreate('importFolders', normFolders);
+      LibraryVM.persistKey('importFolders');
+      YLogger.warn(TAG + ' normalize importFolders: ' + rawFolders.length + ' -> ' + normFolders.length);
+    }
+    const rawExternals: string[] = AppStorage.get<string[]>('externals') ?? [];
+    const normExternals: string[] = rawExternals.filter((u: string) =>
+      !normFolders.some((f: string) => u === f || u.startsWith(f + '/')));
+    if (normExternals.length !== rawExternals.length) {
+      AppStorage.setOrCreate('externals', normExternals);
+      LibraryVM.persistKey('externals');
+      YLogger.warn(TAG + ' normalize externals: ' + rawExternals.length + ' -> ' + normExternals.length);
+    }
     const prev: MediaItem[] = LibraryVM.library();
     let scanFailed: boolean = false;
     let errorMsg: string = '';
@@ -118,7 +136,9 @@ export class LibraryVM {
       const sessionOnly: string[] = AppStorage.get<string[]>('sessionOnlyUris') ?? [];
       let revoked: number = 0;
       for (const uri of externals) {
-        if (items.some((it: MediaItem) => it.uri === uri)) {
+        // 只跳过「同一位置」的重复项：同一个文件既从文件夹导入、又从首页直接导入时，
+        // 两处应各自保留（URI 相同、parentUri 不同），否则会出现某个目录内文件消失。
+        if (items.some((it: MediaItem) => it.uri === uri && it.parentUri === dir)) {
           continue;
         }
         const it: MediaItem | null = MediaScanner.itemFromUri(uri);
@@ -182,7 +202,9 @@ export class LibraryVM {
           const sub: MediaItem[] = await MediaScanner.scan(fUri, MediaOrigin.External);
           for (const s of sub) {
             s.transient = sessionOnly.includes(s.uri) || sessionOnly.includes(fUri);
-            if (!items.some((it: MediaItem) => it.uri === s.uri)) {
+            // 按 URI + parentUri 去重：同一文件既在导入目录里、又从首页直接导入时，
+            // 两处都要保留，否则先加入的一处会把另一处挤掉。
+            if (!items.some((it: MediaItem) => it.uri === s.uri && it.parentUri === s.parentUri)) {
               items.push(s);
             }
           }
@@ -431,6 +453,53 @@ export class LibraryVM {
     map[uri] = Date.now();
     AppStorage.setOrCreate('recentMap', map);
     LibraryVM.persistKey('recentMap');
+  }
+
+  // 条目是否还挂在当前可到达的目录树上：
+  // 删除/移出目录后，旧的 library 里可能还残留父目录已失效的子视频；
+  // 沿着 parentUri 往上走，必须能到达工作目录（或仍存在的导入目录根）。
+  private static reachable(item: MediaItem): boolean {
+    const root: string = LibraryVM.rootUri();
+    const hidden: string[] = LibraryVM.hiddenUris();
+    const folders: string[] = AppStorage.get<string[]>('importFolders') ?? [];
+    const externals: string[] = AppStorage.get<string[]>('externals') ?? [];
+    const underWork: boolean = item.uri.startsWith(root + '/');
+    if (item.parentUri === root) {
+      // 根目录下的直接条目：工作目录内的视频，或仍在 externals 里的外部单文件
+      return underWork || externals.includes(item.uri);
+    }
+    let parent: string = item.parentUri;
+    let top: string = parent;
+    let guard: number = 0;
+    while (parent !== root && guard < 32) {
+      guard++;
+      if (hidden.includes(parent)) {
+        return false;
+      }
+      const up: MediaItem | undefined = LibraryVM.library()
+        .find((it: MediaItem) => it.uri === parent && it.kind === MediaKind.Folder);
+      if (up === undefined) {
+        return false;
+      }
+      top = parent;
+      parent = up.parentUri;
+    }
+    if (parent !== root) {
+      return false;
+    }
+    // 外部导入目录里的条目：顶层目录必须仍登记在 importFolders；工作目录内的子目录直接可达
+    return underWork || folders.includes(top);
+  }
+
+  // 最近/收藏条目是否还能播放：必须仍在本库可达目录树里，且文件当前可访问。
+  // 只检查 library 不够：文件被删除/移出后可能还留着旧的 recentMap 记录。
+  static async isPlayable(uri: string): Promise<boolean> {
+    const item: MediaItem | undefined = LibraryVM.library()
+      .find((it: MediaItem) => it.uri === uri);
+    if (item === undefined || !LibraryVM.reachable(item)) {
+      return false;
+    }
+    return await MediaScanner.checkAccess(uri);
   }
 
   static recentItems(): MediaItem[] {

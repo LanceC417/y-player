@@ -79,7 +79,8 @@ export class FileOps {
     }
     // 只要尝试过删除（成功 / 部分成功 / 失败）就回扫：removeDir 可能已删掉部分子文件（P1-15）
     if (removed.length > 0 || softUris.length > 0 || failedUris.length > 0) {
-      await LibraryVM.rescan();
+      // 删除后强制完整重扫：并发中的旧扫描结果可能还包含刚删掉的条目
+      await LibraryVM.rescan(true);
     }
     YLogger.info(TAG + ': delete ok=' + ok + ' fail=' + fail + ' blocked=' + blocked + ' soft=' + soft);
     return { ok: ok, fail: fail, blocked: blocked, soft: soft, failedUris: failedUris };

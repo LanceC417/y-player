@@ -33,7 +33,12 @@ export struct FavoritesPage {
     this.reload();
   }
 
-  openPlayer(item: MediaItem): void {
+  async openPlayer(item: MediaItem): Promise<void> {
+    // 收藏记录可以保留，但文件已被清除/移出索引时必须提示，不能继续播放
+    if (!(await LibraryVM.isPlayable(item.uri))) {
+      this.getUIContext().getPromptAction().showToast({ message: '文件已清除，无法播放' });
+      return;
+    }
     const params: Record<string, Object> = {
       'listJson': JSON.stringify([item]),
       'index': 0,
@@ -66,7 +71,6 @@ export struct FavoritesPage {
                   isFavorite: true,
                   progressMs: LibraryVM.progressOf(it.uri),
                   durationMs: LibraryVM.durationOf(it.uri),
-                  finished: LibraryVM.isFinished(it.uri),
                   showFavorite: true,
                   favoriteTappable: true,
                   onTap: (m: MediaItem) => this.openPlayer(m),
@@ -78,7 +82,8 @@ export struct FavoritesPage {
           .width('100%')
           .layoutWeight(1)
           .scrollBar(BarState.Off)
-          .padding({ bottom: this.bottomInset })
+          // List padding 不产生尾部滚动空间；contentEndOffset 才能让最后一行滚到 Dock 上方
+          .contentEndOffset(this.bottomInset)
         }
       }
       .width('100%')

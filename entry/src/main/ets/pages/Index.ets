@@ -8,6 +8,7 @@ import {
   DOCK_ITEM_HEIGHT,
   DOCK_ITEM_WIDTH,
   DOCK_LABEL_SIZE,
+  DOCK_CONTENT_GAP,
   dockInset
 } from '../common/Constants';
 import { HomePage } from './HomePage';
@@ -15,6 +16,7 @@ import { FavoritesPage } from './FavoritesPage';
 import { RecentPage } from './RecentPage';
 import { SettingsPage } from './SettingsPage';
 import { SelectionDock } from '../components/SelectionDock';
+import { FolderDock } from '../components/FolderDock';
 import { SplashOverlay } from '../components/SplashOverlay';
 import { PrivacyGate } from '../components/PrivacyGate';
 import { Prefs } from '../service/Prefs';
@@ -131,6 +133,12 @@ struct Index {
     return dockInset(this.safeBottom);
   }
 
+  // 子目录悬浮控件让位：底边距 + 40 控件 + 12 间距
+  private folderDockInset(): number {
+    return Math.max(DOCK_BOTTOM_MARGIN, this.safeBottom + 8) + 40 + DOCK_CONTENT_GAP;
+  }
+
+
   private itemColor(on: boolean): string {
     return on ? pal(this.isDark).accent : pal(this.isDark).sub;
   }
@@ -162,7 +170,7 @@ struct Index {
     HdsTabs({ barPosition: BarPosition.End, index: this.dockTab }) {
       TabContent() {
         Column() {
-          HomePage({ bottomInset: this.contentInset() })
+          HomePage({ bottomInset: this.contentInset(), folderInset: this.folderDockInset() })
         }
         .width('100%')
         .height('100%')
@@ -256,7 +264,7 @@ struct Index {
         if (this.privacyAccepted) {
           this.tabs()
 
-          // 多选态底部胶囊：收藏 / 删除（子目录由页面自己的三件套处理）
+          // 多选态底部胶囊：收藏 / 删除（子目录由 FolderDock 接管）
           if (this.homeSelecting && !this.homeInFolder) {
             SelectionDock({
               onAction: (action: string) => {
@@ -266,6 +274,13 @@ struct Index {
               }
             })
           }
+
+          // 子目录底部三件套：与首页主 Dock 完全同层、同材质的悬浮单胶囊。
+          // 宿主透明，内容一直可见到屏幕底部；列表 bottomInset=88 保证最后一项能滚到胶囊上方。
+          if (this.homeInFolder && !this.homeSelecting) {
+            FolderDock()
+          }
+
         } else {
           // 首次启动隐私同意（参考 HMTrans）：不同意则退出
           PrivacyGate({

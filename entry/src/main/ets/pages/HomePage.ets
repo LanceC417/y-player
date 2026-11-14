@@ -15,7 +15,6 @@ import {
   HOME_TITLE_ICON_BUTTON,
   HOME_TITLE_ROW_HEIGHT,
   HOME_TITLE_TOP,
-  DOCK_BOTTOM_MARGIN,
   SORT_LABELS,
   SORT_ORDER,
   normalizeSort
@@ -85,7 +84,6 @@ export struct HomePage {
   @StorageLink('homeSelecting') @Watch('onSelectingFlag') selecting: boolean = false;
   // 是否在子目录：外壳据此隐藏底部 Dock，页面自己渲染「多选 / 排序 / 显示」浮条
   @StorageLink('homeInFolder') inFolder: boolean = false;
-  @StorageLink('safeBottom') safeBottom: number = 0;
   @StorageLink('homeBackTick') @Watch('onBackTick') backTick: number = 0;
   @StorageLink('foregroundTick') @Watch('onForegroundTick') foregroundTick: number = 0;
   @StorageLink('continueTick') @Watch('onContinueTick') continueTick: number = 0;
@@ -100,6 +98,8 @@ export struct HomePage {
   @State query: string = '';
   @State selected: string[] = [];
   @Prop bottomInset: number = 88;
+  // 子目录悬浮控件让位（外壳 FolderDock 的 inset）
+  @Prop folderInset: number = 76;
   private listSource: MediaDataSource = new MediaDataSource();
   private gridSource: MediaDataSource = new MediaDataSource();
   private lastAutoScan: number = 0;
@@ -300,7 +300,7 @@ export struct HomePage {
         primaryButton: { value: '取消', action: () => {} },
         secondaryButton: {
           value: '重新导入',
-          action: () => { this.doImport(); }
+          action: () => { this.doImport(item.kind === MediaKind.Folder ? 'folders' : 'files'); }
         }
       });
       return;
@@ -356,13 +356,17 @@ export struct HomePage {
     router.pushUrl({ url: 'pages/PlayerPage', params: params });
   }
 
-  async doImport(): Promise<void> {
+  async doImport(mode: string = 'files'): Promise<void> {
     try {
-      const n: number = await ImportManager.pickFiles();
+      const n: number = mode === 'folders'
+        ? await ImportManager.pickFolder()
+        : await ImportManager.pickFiles();
       const skipped: number = ImportManager.skipped;
       const sessionOnly: number = ImportManager.lastSessionOnly;
       let msg: string = '';
-      if (n > 0) {
+      if (mode === 'folders') {
+        msg = n > 0 ? '已导入文件夹，共 ' + n + ' 个视频' : '所选文件夹内没有视频';
+      } else if (n > 0) {
         msg = '已导入 ' + n + ' 个视频';
       } else {
         msg = skipped > 0 ? '未导入：所选是应用工作目录或非视频文件' : '未选择视频文件';
@@ -383,7 +387,22 @@ export struct HomePage {
         this.getUIContext().getPromptAction().showToast({ message: '扫描失败：' + err });
       }
     } catch (err) {
-      this.getUIContext().getPromptAction().showToast({ message: '导入取消或失败' });
+      const message: string = (err as Error).message;
+      this.getUIContext().getPromptAction().showToast({
+        message: message.indexOf('不支持') >= 0 ? message : '导入取消或失败'
+      });
+    }
+  }
+
+  @Builder
+  importMenu() {
+    Menu() {
+      MenuItem({ content: '导入视频文件' }).onClick(() => {
+        this.doImport('files');
+      })
+      MenuItem({ content: '导入文件夹' }).onClick(() => {
+        this.doImport('folders');
+      })
     }
   }
 
@@ -431,9 +450,13 @@ export struct HomePage {
     this.syncSelection();
   }
 
-  // 外壳底部胶囊（收藏 / 删除）通过 AppStorage 发号施令
+  // 外壳底部胶囊（目录多选 / 收藏 / 删除）通过 AppStorage 发号施令
   onActionTick(): void {
     const act: string = AppStorage.get<string>('homeAction') ?? '';
+    if (act === 'select') {
+      this.enterSelect();
+      return;
+    }
     if (!this.selecting) {
       return;
     }
@@ -569,13 +592,9 @@ export struct HomePage {
   // ---------------- 视觉 ----------------
 
   private contentBottom(): number {
-    // 子目录底部浮条改为布局内兄弟（不再 overlay），列表只需留 12vp 间距
-    return this.inFolder ? 12 : this.bottomInset;
+    // 子目录的悬浮控件在外壳层，列表按 folderInset 让位；内容一直可见到屏幕底部
+    return this.inFolder ? this.folderInset : this.bottomInset;
   }
-
-
-  // 底部浮条在 Navigation 内容区，系统材质不生效范围；给同色系半透明白底 + 轻阴影，视觉与顶部胶囊一致
-
 
   private pillFallback(): ResourceColor {
     return glassAvailable() ? Color.Transparent : (this.isDark ? '#E615161A' : '#E6FFFFFF');
@@ -735,26 +754,32 @@ export struct HomePage {
         .borderRadius(HOME_PILL_HEIGHT / 2)
         .backgroundColor(this.pillFallback())
         .systemMaterial(GLASS_PILL)
-        .onClick(() => this.doImport())
+        .bindMenu(this.importMenu, { placement: Placement.Bottom })
+        .accessibilityText('导入')
 
         Blank()
       } else {
         Blank()
       }
 
-      Row({ space: 6 }) {
-        Text(this.sortLabel())
-          .fontSize(14)
-          .fontColor(pal(this.isDark).text)
-          .maxLines(1)
-        SymbolGlyph($r('sys.symbol.arrowtriangle_down_fill'))
-          .fontSize(8)
-          .fontColor([pal(this.isDark).sub])
-          .renderingStrategy(SymbolRenderingStrategy.SINGLE)
+      // 排序胶囊用 Stack 承载材质（和左右圆形按钮一致），Row 只负责内容居中
+      Stack() {
+        Row({ space: 6 }) {
+          Text(this.sortLabel())
+            .fontSize(14)
+            .fontColor(pal(this.isDark).text)
+            .maxLines(1)
+          SymbolGlyph($r('sys.symbol.arrowtriangle_down_fill'))
+            .fontSize(8)
+            .fontColor([pal(this.isDark).sub])
+            .renderingStrategy(SymbolRenderingStrategy.SINGLE)
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.Center)
       }
       .height(HOME_PILL_HEIGHT)
       .width(HOME_SORT_PILL_WIDTH)
-      .justifyContent(FlexAlign.Center)
       .padding({ left: 12, right: 10 })
       .borderRadius(HOME_PILL_HEIGHT / 2)
       .backgroundColor(this.pillFallback())
@@ -863,70 +888,6 @@ export struct HomePage {
     .alignItems(HorizontalAlign.Start)
   }
 
-  // 目录内底部三件套（原设计）：多选 / 排序 / 显示
-  @Builder
-  folderDock() {
-    Row() {
-      Stack() {
-        SymbolGlyph($r('sys.symbol.checkmark_circle'))
-          .fontSize(22)
-          .fontColor([pal(this.isDark).text])
-          .renderingStrategy(SymbolRenderingStrategy.SINGLE)
-      }
-      .height(40)
-      .width(40)
-      .borderRadius(20)
-      .backgroundColor(this.dockPillFallback())
-      .backgroundBlurStyle(BlurStyle.COMPONENT_THICK)
-      .onClick(() => this.enterSelect())
-      .accessibilityText('多选')
-
-      Blank()
-
-      Row({ space: 6 }) {
-        Text(this.sortLabel())
-          .fontSize(14)
-          .fontColor(pal(this.isDark).text)
-          .maxLines(1)
-        SymbolGlyph($r('sys.symbol.arrowtriangle_down_fill'))
-          .fontSize(8)
-          .fontColor([pal(this.isDark).sub])
-          .renderingStrategy(SymbolRenderingStrategy.SINGLE)
-      }
-      .height(40)
-      .width(150)
-      .justifyContent(FlexAlign.Center)
-      .borderRadius(20)
-      .backgroundColor(this.dockPillFallback())
-      .backgroundBlurStyle(BlurStyle.COMPONENT_THICK)
-      .bindMenu(this.sortMenu, { placement: Placement.Top })
-
-      Blank()
-
-      Stack() {
-        SymbolGlyph(this.viewMode === 'list' ? $r('sys.symbol.list_bullet') : $r('sys.symbol.square_grid_2x2'))
-          .fontSize(20)
-          .fontColor([pal(this.isDark).text])
-          .renderingStrategy(SymbolRenderingStrategy.SINGLE)
-      }
-      .height(40)
-      .width(40)
-      .borderRadius(20)
-      .backgroundColor(this.dockPillFallback())
-      .backgroundBlurStyle(BlurStyle.COMPONENT_THICK)
-      .onClick(() => this.toggleViewMode())
-      .accessibilityText('切换显示方式')
-    }
-    .width('100%')
-    .height(40)
-    .padding({ left: 24, right: 24 })
-    .margin({ bottom: Math.max(DOCK_BOTTOM_MARGIN, this.safeBottom + 8) })
-  }
-
-  private dockPillFallback(): ResourceColor {
-    return this.isDark ? '#33FFFFFF' : '#B3FFFFFF';
-  }
-
   @Builder
   sortMenu() {
     Menu() {
@@ -996,7 +957,6 @@ export struct HomePage {
             scope: true,
             progressMs: LibraryVM.progressOf(it.uri),
             durationMs: LibraryVM.durationOf(it.uri),
-            finished: LibraryVM.isFinished(it.uri),
             onTap: (m: MediaItem) => this.onItemTap(m),
             onLongPress: (m: MediaItem) => this.onItemLongPress(m)
           })
@@ -1006,7 +966,10 @@ export struct HomePage {
     .width('100%')
     .height('100%')
     .scrollBar(BarState.Off)
-    .padding({ top: this.headerHeight() + 6, bottom: this.contentBottom() })
+    // 首项从标题栏下方开始，保证第一项可点；滚动后内容会进入标题栏下方，由渐变/玻璃材质透出背景
+    .padding({ top: this.headerHeight() + 6 })
+    // List 的 padding 只缩视口，不产生可滚动尾部空间；用 contentEndOffset 才能真正让最后一项滚到 Dock 上方
+    .contentEndOffset(this.contentBottom())
   }
 
   @Builder
@@ -1035,32 +998,24 @@ export struct HomePage {
     .padding({
       left: isWide(this.bp) ? 28 : 16,
       right: isWide(this.bp) ? 28 : 16,
-      top: this.headerHeight() + 6,
-      bottom: this.contentBottom()
+      top: this.headerHeight() + 6
     })
+    .contentEndOffset(this.contentBottom())
   }
 
   build() {
     Navigation() {
-      Column() {
-        Stack({ alignContent: Alignment.TopStart }) {
-          if (this.displayItems().length > 0) {
-            if (this.viewMode === 'list') {
-              this.listContent()
-            } else {
-              this.gridContent()
-            }
+      Stack({ alignContent: Alignment.TopStart }) {
+        if (this.displayItems().length > 0) {
+          if (this.viewMode === 'list') {
+            this.listContent()
           } else {
-            this.emptyState()
+            this.gridContent()
           }
+        } else {
+          this.emptyState()
         }
-        .width('100%')
-        .layoutWeight(1)
 
-        // 目录内底部三件套：作为布局内兄弟，占真实高度，不再覆盖列表（原 UI/UX 不变）
-        if (this.inFolder && !this.selecting) {
-          this.folderDock()
-        }
       }
       .width('100%')
       .height('100%')
@@ -1070,12 +1025,19 @@ export struct HomePage {
       backgroundColor: Color.Transparent,
       // 标题栏自身不要材质：三个胶囊各自呈现材质，避免整条标题栏变成一块背板
       systemMaterial: uiMaterial.Material.empty,
-      // 关闭标题栏「滑动模糊」：默认 COMMON_BLUR 会在标题栏与内容之间画出一条分割阴影（用户反馈的问题）
-      scrollEffectOptions: {
-        scrollEffectType: ScrollEffectType.GRADUAL_BLUR,
-        blurEffectiveStartOffset: LengthMetrics.vp(4000),
-        blurEffectiveEndOffset: LengthMetrics.vp(4001)
-      }
+      // 仅首页根目录启用标题栏「上滑渐模糊」：静止时内容完整可见，滚入标题栏后才逐渐模糊/半透明；
+      // 目录内不需要这个效果，直接把生效区间推到不可达位置。
+      scrollEffectOptions: this.inFolder
+        ? {
+            scrollEffectType: ScrollEffectType.GRADUAL_BLUR,
+            blurEffectiveStartOffset: LengthMetrics.vp(4000),
+            blurEffectiveEndOffset: LengthMetrics.vp(4001)
+          }
+        : {
+            scrollEffectType: ScrollEffectType.GRADUAL_BLUR,
+            blurEffectiveStartOffset: LengthMetrics.vp(0),
+            blurEffectiveEndOffset: LengthMetrics.vp(96)
+          }
     })
     .hideBackButton(true)
     .hideToolBar(true)
