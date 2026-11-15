@@ -1,5 +1,4 @@
 import { Want } from '@kit.AbilityKit';
-import { promptAction } from '@kit.ArkUI';
 import { Prefs } from './Prefs';
 import { ImportManager } from './ImportManager';
 import { YLogger } from '../common/YLogger';
@@ -63,7 +62,9 @@ export class AppSession {
         const msg: string = sessionOnly > 0
           ? '已导入 ' + n + ' 个视频；其中 ' + sessionOnly + ' 项未获得长期授权，重启后需重新导入'
           : '已导入 ' + n + ' 个视频';
-        promptAction.showToast({ message: msg, duration: 2600 });
+        // service 层无 UIContext：用事件桥把 toast 交给页面层，避免已废弃的全局 promptAction
+        AppStorage.setOrCreate('appToastMsg', msg);
+        AppStorage.setOrCreate('appToastTick', (AppStorage.get<number>('appToastTick') ?? 0) + 1);
       }
     } catch (err) {
       YLogger.warn(TAG + ': handle want failed ' + (err as Error).message);

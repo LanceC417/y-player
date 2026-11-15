@@ -196,7 +196,12 @@ export class MediaScanner {
         throw err as Error;
       }
       YLogger.warn(TAG + ': listFile(uri) failed, retry with path ' + MediaScanner.safeUri(p) + ': ' + (err as Error).message);
-      return await fs.listFile(p, { recursion: recursion });
+      try {
+        return await fs.listFile(p, { recursion: recursion });
+      } catch (retryErr) {
+        YLogger.warn(TAG + ': listFile(path) failed ' + (retryErr as Error).message);
+        throw retryErr as Error;
+      }
     }
   }
 

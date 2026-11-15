@@ -1,6 +1,6 @@
-import { window, router, PiPWindow } from '@kit.ArkUI';
+import { window, PiPWindow } from '@kit.ArkUI';
 import { common, Want } from '@kit.AbilityKit';
-import { deviceInfo } from '@kit.BasicServicesKit';
+import { deviceInfo, SuppressWarnings, SuppressWarningsType } from '@kit.BasicServicesKit';
 import { SPEEDS, LONG_PRESS_SPEED, AUTO_HIDE_MS } from '../common/Constants';
 import { MediaItem } from '../model/MediaItem';
 import { PlayerController } from '../service/PlayerController';
@@ -9,6 +9,12 @@ import { DemuxPlayer } from '../service/DemuxPlayer';
 import { LibraryVM } from '../viewmodel/LibraryVM';
 import { ImmersiveButton } from '../components/ImmersiveButton';
 import { EpisodePanel } from '../components/EpisodePanel';
+import { YLogger } from '../common/YLogger';
+
+interface ToastSpec {
+  message: string;
+  duration?: number;
+}
 
 // 播放页：点击呼出上下栏 / 5s 自动隐藏 / 可拖进度条 / 四档倍速 + 长按 2x（下滑锁定、再下滑取消）
 // / 选集悬浮半透明列表 / 双音量 / 自动连播（最后一集停止）/ MOV·AVI 明确报因（绝不静默失败）。
@@ -55,8 +61,16 @@ struct PlayerPage {
   // 画中画控制器（首次点「小窗」时创建并复用）
   private pip: PiPWindow.PiPController | undefined = undefined;
 
+  private safeToast(opt: ToastSpec): void {
+    try {
+      this.getUIContext().getPromptAction().showToast({ message: opt.message, duration: opt.duration ?? 2000 });
+    } catch (err) {
+      YLogger.warn('PlayerPage: toast failed ' + (err as Error).message);
+    }
+  }
+
   aboutToAppear(): void {
-    const p = router.getParams() as Record<string, Object>;
+    const p = this.getUIContext().getRouter().getParams() as Record<string, Object>;
     const listJson = p['listJson'];
     const idx = p['index'];
     const resume = p['resume'];
@@ -180,7 +194,7 @@ struct PlayerPage {
       if (token !== this.loadToken) {
         return;
       }
-      const ctx = getContext(this) as common.UIAbilityContext;
+      const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
       await this.ctrl.initSession(ctx, item.name);
       if (token !== this.loadToken) {
         return;
@@ -244,7 +258,7 @@ struct PlayerPage {
       this.switchTo(this.idx + 1, 0);
     } else {
       LibraryVM.saveProgress(this.list[this.idx].uri, 0);
-      this.getUIContext().getPromptAction().showToast({ message: '已是最后一集' });
+      this.safeToast({ message: '已是最后一集' });
     }
   }
 
@@ -281,7 +295,7 @@ struct PlayerPage {
       return;
     }
     try {
-      const ctx = getContext(this) as common.UIAbilityContext;
+      const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
       const config: PiPWindow.PiPConfiguration = {
         context: ctx,
         componentController: this.xc,
@@ -336,17 +350,19 @@ struct PlayerPage {
   }
 
   // 画中画：系统 PiPWindow（手机/平板支持；不支持时如实提示）
+  // 已按 is2in1() 做运行时短路，静态多设备检查可安全抑制
+  @SuppressWarnings({ rules: [SuppressWarningsType.SYSCAP, SuppressWarningsType.COMPATIBILITY] })
   private async enterPiP(): Promise<void> {
     try {
       if (!PiPWindow.isPiPEnabled()) {
-        this.getUIContext().getPromptAction().showToast({ message: '当前设备不支持画中画' });
+        this.safeToast({ message: '当前设备不支持画中画' });
         return;
       }
       if (this.pip === undefined) {
         await this.prepareAutoPiP();
       }
       if (this.pip === undefined) {
-        this.getUIContext().getPromptAction().showToast({ message: '当前设备不支持画中画' });
+        this.safeToast({ message: '当前设备不支持画中画' });
         return;
       }
       await this.pip.startPiP();
@@ -354,11 +370,14 @@ struct PlayerPage {
       // 起小窗后把应用退到后台（“推出到上一级”），小窗留在桌面上继续播放；
       // 之前不退后台 → 页面还停在播放页且画面被小窗拿走，看起来就是黑屏，返回还会把 PiP 关掉。
       setTimeout(() => {
-        const ctx2 = getContext(this) as common.UIAbilityContext;
+        if (this.is2in1()) {
+          return;
+        }
+        const ctx2 = this.getUIContext().getHostContext() as common.UIAbilityContext;
         ctx2.moveAbilityToBackground().catch(() => {});
       }, 180);
     } catch (err) {
-      this.getUIContext().getPromptAction().showToast({
+      this.safeToast({
         message: '画中画启动失败：' + (err as Error).message
       });
     }
@@ -371,6 +390,12 @@ struct PlayerPage {
     this.loadToken++;
     this.loadCurrent(resume);
     this.scheduleHide();
+  }
+
+  // 2in1（PC 形态）没有系统栏、没有屏幕方向、也没有「退到后台」这回事：
+  // 相关 window / UIAbilityContext API 在其上不可用，调用前统一短路，避免抛异常。
+  private is2in1(): boolean {
+    return deviceInfo.deviceType === deviceInfo.DeviceTypes.TYPE_2IN1;
   }
 
   private cancelHide(): void {
@@ -433,34 +458,41 @@ struct PlayerPage {
   private onPan(offsetY: number): void {
     if (this.boosting && offsetY > 80 && !this.locked) {
       this.locked = true;
-      this.getUIContext().getPromptAction().showToast({ message: '已锁定 2.0×' });
+      this.safeToast({ message: '已锁定 2.0×' });
     } else if (this.locked && offsetY > 80 && !this.boosting) {
       this.locked = false;
       this.ctrl.endLongPressBoost(false);
-      this.getUIContext().getPromptAction().showToast({ message: '已取消锁定' });
+      this.safeToast({ message: '已取消锁定' });
     }
   }
 
+  // 已按 is2in1() 做运行时短路，静态多设备检查可安全抑制
+  @SuppressWarnings({ rules: [SuppressWarningsType.SYSCAP, SuppressWarningsType.COMPATIBILITY] })
   private async goImmersive(): Promise<void> {
+    if (this.is2in1()) {
+      return;
+    }
     try {
-      const ctx = getContext(this) as common.UIAbilityContext;
+      const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
       const w = await window.getLastWindow(ctx);
       await w.setWindowLayoutFullScreen(true);
       await w.setWindowSystemBarEnable([]);
     } catch (err) {
-      // 2in1 等设备不支持系统栏控制：沉浸失败不阻塞播放
+      // 部分设备不支持系统栏控制：沉浸失败不阻塞播放
     }
   }
 
   // 退出播放页只恢复系统栏，**不退出全屏布局**：
   // 之前把 layoutFullScreen 关掉，会让 Index 顶部多出一条白边、底部 Dock 整体上移（用户反馈第 6 条）。
+  // 已按 is2in1() 做运行时短路，静态多设备检查可安全抑制
+  @SuppressWarnings({ rules: [SuppressWarningsType.SYSCAP, SuppressWarningsType.COMPATIBILITY] })
   private async toggleFullscreen(): Promise<void> {
-    if (deviceInfo.deviceType === '2in1') {
-      this.getUIContext().getPromptAction().showToast({ message: '电脑端由窗口系统管理，无需强制横屏' });
+    if (this.is2in1()) {
+      this.safeToast({ message: '电脑端由窗口系统管理，无需强制横屏' });
       return;
     }
     try {
-      const ctx = getContext(this) as common.UIAbilityContext;
+      const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
       const w = await window.getLastWindow(ctx);
       if (this.landscape) {
         await w.setPreferredOrientation(window.Orientation.PORTRAIT);
@@ -472,14 +504,19 @@ struct PlayerPage {
       this.scheduleHide();
     } catch (err) {
       // 设备不支持强制旋转：保持当前方向
-      this.getUIContext().getPromptAction().showToast({ message: '当前设备不支持强制旋转' });
+      this.safeToast({ message: '当前设备不支持强制旋转' });
     }
   }
 
   // 离开播放页恢复竖屏，避免影响列表页
+  // 已按 is2in1() 做运行时短路，静态多设备检查可安全抑制
+  @SuppressWarnings({ rules: [SuppressWarningsType.SYSCAP, SuppressWarningsType.COMPATIBILITY] })
   private restoreOrientation(): void {
+    if (this.is2in1()) {
+      return;
+    }
     try {
-      const ctx = getContext(this) as common.UIAbilityContext;
+      const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
       window.getLastWindow(ctx).then((w: window.Window) => {
         w.setPreferredOrientation(window.Orientation.PORTRAIT).catch(() => {});
       }).catch(() => {});
@@ -488,9 +525,14 @@ struct PlayerPage {
     }
   }
 
+  // 已按 is2in1() 做运行时短路，静态多设备检查可安全抑制
+  @SuppressWarnings({ rules: [SuppressWarningsType.SYSCAP, SuppressWarningsType.COMPATIBILITY] })
   private async exitImmersive(): Promise<void> {
+    if (this.is2in1()) {
+      return;
+    }
     try {
-      const ctx = getContext(this) as common.UIAbilityContext;
+      const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
       const w = await window.getLastWindow(ctx);
       await w.setWindowSystemBarEnable(['status', 'navigation']);
       w.setWindowSystemBarProperties({
@@ -510,7 +552,7 @@ struct PlayerPage {
       return;
     }
     try {
-      const ctx = getContext(this) as common.UIAbilityContext;
+      const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
       const want: Want = {
         action: 'ohos.want.action.viewData',
         uri: this.list[this.idx].uri,
@@ -518,7 +560,7 @@ struct PlayerPage {
       };
       await ctx.startAbility(want);
     } catch (err) {
-      this.getUIContext().getPromptAction().showToast({ message: '没有可打开该格式的系统应用' });
+      this.safeToast({ message: '没有可打开该格式的系统应用' });
     }
   }
 
@@ -559,13 +601,13 @@ struct PlayerPage {
     const uri: string = this.list[this.idx].uri;
     LibraryVM.toggleFavorite(uri);
     this.fav = LibraryVM.isFavorite(uri);
-    this.getUIContext().getPromptAction().showToast({ message: this.fav ? '已收藏' : '已取消收藏' });
+    this.safeToast({ message: this.fav ? '已收藏' : '已取消收藏' });
   }
 
   @Builder
   topBar() {
     Row({ space: 12 }) {
-      this.glassIcon($r('sys.symbol.chevron_left'), false, () => router.back(), '返回')
+      this.glassIcon($r('sys.symbol.chevron_left'), false, () => this.getUIContext().getRouter().back(), '返回')
       Text(this.title)
         .fontSize(16)
         .fontWeight(FontWeight.Medium)
@@ -697,7 +739,7 @@ struct PlayerPage {
             this.enterPiP();
           })
           .accessibilityText('画中画')
-        if (deviceInfo.deviceType !== '2in1') {
+        if (!this.is2in1()) {
           Stack() {
             SymbolGlyph(this.landscape ? $r('sys.symbol.exit_full_screen') : $r('sys.symbol.fullscreen'))
               .fontSize(21)
@@ -885,7 +927,7 @@ struct PlayerPage {
                 .fontSize(14)
                 .fontColor('#FFFFFF')
                 .backgroundColor('#1FFFFFFF')
-                .onClick(() => router.back())
+                .onClick(() => this.getUIContext().getRouter().back())
             }
             .margin({ top: 8 })
           }
@@ -896,7 +938,7 @@ struct PlayerPage {
 
           // 左上角返回必须最后声明（Stack 后声明的在上层），否则会被整屏错误信息层挡住
           Row({ space: 10 }) {
-            ImmersiveButton({ glyph: '‹', btnSize: 44, onTap: () => router.back() })
+            ImmersiveButton({ glyph: '‹', btnSize: 44, onTap: () => this.getUIContext().getRouter().back() })
           }
           .width('100%')
           .padding({ left: 16, right: 16, top: 12 + this.safeTop })

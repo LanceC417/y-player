@@ -2,7 +2,7 @@ import { media } from '@kit.MediaKit';
 import { avSession as AVSessionManager } from '@kit.AVSessionKit';
 import { common, wantAgent } from '@kit.AbilityKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
-import { BusinessError } from '@kit.BasicServicesKit';
+import { BusinessError, SuppressWarnings, SuppressWarningsType } from '@kit.BasicServicesKit';
 import { YLogger } from '../common/YLogger';
 import { SPEEDS } from '../common/Constants';
 
@@ -21,6 +21,9 @@ export interface PlayerCallbacks {
 
 // 系统清单内格式（mp4/m4v/mkv/ts/flv）走 AVPlayer；MOV/AVI 见 DemuxPlayer。
 // 长按 2x 覆盖任意档位、松手恢复；锁定后保持（docs/功能方案 §3.3）。
+// 声明设备 phone/tablet/2in1 均支持 media 能力（SDK 元数据 createAVPlayer 覆盖全部设备），
+// 该 SYSCAP 静态检查按「全设备最小能力集」判定，在此显式声明已确认。
+@SuppressWarnings({ rules: [SuppressWarningsType.SYSCAP] })
 export class PlayerController {
   private avPlayer?: media.AVPlayer;
   private session?: AVSessionManager.AVSession;
@@ -48,7 +51,17 @@ export class PlayerController {
       return;
     }
     this.currentUri = uri;
-    const file: fs.File = await fs.open(uri, fs.OpenMode.READ_ONLY);
+    let opened: fs.File | undefined = undefined;
+    try {
+      opened = await fs.open(uri, fs.OpenMode.READ_ONLY);
+    } catch (err) {
+      YLogger.warn(TAG + ': open source failed ' + (err as Error).message);
+      throw err as Error;
+    }
+    if (opened === undefined) {
+      return;
+    }
+    const file: fs.File = opened;
     if (gen !== this.generation) {
       try {
         fs.closeSync(file);
@@ -59,7 +72,17 @@ export class PlayerController {
     }
     this.file = file;
     this.surfaceId = surfaceId;
-    const player: media.AVPlayer = await media.createAVPlayer();
+    let created: media.AVPlayer | undefined = undefined;
+    try {
+      created = await media.createAVPlayer();
+    } catch (err) {
+      YLogger.warn(TAG + ': createAVPlayer failed ' + (err as Error).message);
+      throw err as Error;
+    }
+    if (created === undefined) {
+      return;
+    }
+    const player: media.AVPlayer = created;
     if (gen !== this.generation) {
       try {
         await player.release();
@@ -117,7 +140,12 @@ export class PlayerController {
           YLogger.error(TAG + ': bind surface at initialized failed: ' + (err as Error).message);
         }
       }
-      await player.prepare();
+      try {
+        await player.prepare();
+      } catch (err) {
+        YLogger.warn(TAG + ': prepare failed ' + (err as Error).message);
+        throw err as Error;
+      }
       return;
     }
     if (st === 'prepared') {
@@ -144,7 +172,12 @@ export class PlayerController {
       if (resumeMs > 0 && resumeMs < player.duration) {
         await player.seek(resumeMs);
       }
-      await player.play();
+      try {
+        await player.play();
+      } catch (err) {
+        YLogger.warn(TAG + ': play on prepared failed ' + (err as Error).message);
+        throw err as Error;
+      }
       await this.syncSession();
       return;
     }
@@ -342,28 +375,57 @@ export class PlayerController {
     }
   }
 
+  // 播控命令逐个注册：单个命令失败只记日志，不影响其它命令（service 层无 UIContext，走 YLogger）。
   private registerSessionCommands(session: AVSessionManager.AVSession): void {
-    session.on('play', () => {
-      this.play().catch(() => {});
-    });
-    session.on('pause', () => {
-      this.pause().catch(() => {});
-    });
-    session.on('stop', () => {
-      this.pause().catch(() => {});
-    });
-    session.on('seek', (time: number) => {
-      this.seek(time).catch(() => {});
-    });
-    session.on('setSpeed', (speed: number) => {
-      this.setSpeed(speed).catch(() => {});
-    });
-    session.on('playNext', () => {
-      this.cb?.onNext?.();
-    });
-    session.on('playPrevious', () => {
-      this.cb?.onPrev?.();
-    });
+    try {
+      session.on('play', () => {
+        this.play().catch(() => {});
+      });
+    } catch (err) {
+      YLogger.warn(TAG + ': avSession on play failed: ' + (err as Error).message);
+    }
+    try {
+      session.on('pause', () => {
+        this.pause().catch(() => {});
+      });
+    } catch (err) {
+      YLogger.warn(TAG + ': avSession on pause failed: ' + (err as Error).message);
+    }
+    try {
+      session.on('stop', () => {
+        this.pause().catch(() => {});
+      });
+    } catch (err) {
+      YLogger.warn(TAG + ': avSession on stop failed: ' + (err as Error).message);
+    }
+    try {
+      session.on('seek', (time: number) => {
+        this.seek(time).catch(() => {});
+      });
+    } catch (err) {
+      YLogger.warn(TAG + ': avSession on seek failed: ' + (err as Error).message);
+    }
+    try {
+      session.on('setSpeed', (speed: number) => {
+        this.setSpeed(speed).catch(() => {});
+      });
+    } catch (err) {
+      YLogger.warn(TAG + ': avSession on setSpeed failed: ' + (err as Error).message);
+    }
+    try {
+      session.on('playNext', () => {
+        this.cb?.onNext?.();
+      });
+    } catch (err) {
+      YLogger.warn(TAG + ': avSession on playNext failed: ' + (err as Error).message);
+    }
+    try {
+      session.on('playPrevious', () => {
+        this.cb?.onPrev?.();
+      });
+    } catch (err) {
+      YLogger.warn(TAG + ': avSession on playPrevious failed: ' + (err as Error).message);
+    }
   }
 
   // 从播控中心点回应用（不设置时点击只回到桌面/无响应）

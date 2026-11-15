@@ -1,8 +1,13 @@
-import { router } from '@kit.ArkUI';
 import { pal } from '../common/Theme';
 import { MediaItem } from '../model/MediaItem';
 import { LibraryVM } from '../viewmodel/LibraryVM';
 import { MediaRow } from '../components/MediaRow';
+import { YLogger } from '../common/YLogger';
+
+interface ToastSpec {
+  message: string;
+  duration?: number;
+}
 
 // 最近：按最近播放时间倒序。作为外壳页的一个 Tab，不再自己持有 Dock。
 @Component
@@ -13,6 +18,14 @@ export struct RecentPage {
   @StorageLink('recentMap') @Watch('onTick') recentMap: Record<string, number> = {};
   @State items: MediaItem[] = [];
   @Prop bottomInset: number = 104;
+
+  private safeToast(opt: ToastSpec): void {
+    try {
+      this.getUIContext().getPromptAction().showToast({ message: opt.message, duration: opt.duration ?? 2000 });
+    } catch (err) {
+      YLogger.warn('RecentPage: toast failed ' + (err as Error).message);
+    }
+  }
 
   aboutToAppear(): void {
     this.reload();
@@ -29,7 +42,7 @@ export struct RecentPage {
   async openPlayer(item: MediaItem): Promise<void> {
     // 历史记录可以保留，但文件已被清除/移出索引时必须明确提示，不能继续播放
     if (!(await LibraryVM.isPlayable(item.uri))) {
-      this.getUIContext().getPromptAction().showToast({ message: '文件已清除，无法播放' });
+      this.safeToast({ message: '文件已清除，无法播放' });
       return;
     }
     const params: Record<string, Object> = {
@@ -38,7 +51,11 @@ export struct RecentPage {
       'resume': LibraryVM.progressOf(item.uri)
     };
     LibraryVM.recordPlay(item.uri);
-    router.pushUrl({ url: 'pages/PlayerPage', params: params });
+    try {
+      await this.getUIContext().getRouter().pushUrl({ url: 'pages/PlayerPage', params: params });
+    } catch (err) {
+      YLogger.warn('RecentPage: push player failed ' + (err as Error).message);
+    }
   }
 
   build() {

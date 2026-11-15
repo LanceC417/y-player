@@ -1,8 +1,13 @@
-import { router } from '@kit.ArkUI';
 import { pal } from '../common/Theme';
 import { MediaItem } from '../model/MediaItem';
 import { LibraryVM } from '../viewmodel/LibraryVM';
 import { MediaRow } from '../components/MediaRow';
+import { YLogger } from '../common/YLogger';
+
+interface ToastSpec {
+  message: string;
+  duration?: number;
+}
 
 // 收藏：本地星标、零账号。作为外壳页的一个 Tab，不再自己持有 Dock。
 @Component
@@ -13,6 +18,14 @@ export struct FavoritesPage {
   @StorageLink('favorites') @Watch('onTick') favorites: string[] = [];
   @State items: MediaItem[] = [];
   @Prop bottomInset: number = 104;
+
+  private safeToast(opt: ToastSpec): void {
+    try {
+      this.getUIContext().getPromptAction().showToast({ message: opt.message, duration: opt.duration ?? 2000 });
+    } catch (err) {
+      YLogger.warn('FavoritesPage: toast failed ' + (err as Error).message);
+    }
+  }
 
   aboutToAppear(): void {
     this.reload();
@@ -29,14 +42,14 @@ export struct FavoritesPage {
   // 收藏页内直接取消收藏：列表立刻移除，不进入播放页
   unfavorite(item: MediaItem): void {
     LibraryVM.toggleFavorite(item.uri);
-    this.getUIContext().getPromptAction().showToast({ message: '已取消收藏' });
+    this.safeToast({ message: '已取消收藏' });
     this.reload();
   }
 
   async openPlayer(item: MediaItem): Promise<void> {
     // 收藏记录可以保留，但文件已被清除/移出索引时必须提示，不能继续播放
     if (!(await LibraryVM.isPlayable(item.uri))) {
-      this.getUIContext().getPromptAction().showToast({ message: '文件已清除，无法播放' });
+      this.safeToast({ message: '文件已清除，无法播放' });
       return;
     }
     const params: Record<string, Object> = {
@@ -45,7 +58,11 @@ export struct FavoritesPage {
       'resume': LibraryVM.progressOf(item.uri)
     };
     LibraryVM.recordPlay(item.uri);
-    router.pushUrl({ url: 'pages/PlayerPage', params: params });
+    try {
+      await this.getUIContext().getRouter().pushUrl({ url: 'pages/PlayerPage', params: params });
+    } catch (err) {
+      YLogger.warn('FavoritesPage: push player failed ' + (err as Error).message);
+    }
   }
 
   build() {

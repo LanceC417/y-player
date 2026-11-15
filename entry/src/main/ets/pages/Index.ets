@@ -22,6 +22,7 @@ import { PrivacyGate } from '../components/PrivacyGate';
 import { Prefs } from '../service/Prefs';
 import { AppSession } from '../service/AppSession';
 import { PRIVACY_VERSION } from '../common/Legal';
+import { YLogger } from '../common/YLogger';
 
 // 应用外壳：一级 HdsTabs + 系统沉浸光感悬浮胶囊。
 //
@@ -45,6 +46,8 @@ struct Index {
   @StorageLink('homeDirDepth') homeDirDepth: number = 0;
   @StorageLink('privacyReady') privacyReady: boolean = false;
   @StorageLink('privacyAccepted') privacyAccepted: boolean = false;
+  // service 层（AppSession）没有 UIContext，toast 通过事件桥发到常驻外壳统一弹出
+  @StorageLink('appToastTick') @Watch('onAppToast') appToastTick: number = 0;
   @State dockTab: number = 0;
   @State splashDone: boolean = false;
 
@@ -54,6 +57,18 @@ struct Index {
     setTimeout(() => {
       this.splashDone = true;
     }, 500);
+  }
+
+  // AppStorage 事件桥：service 层导入完成后弹 toast（UIContext 只在外壳这里可用）
+  private onAppToast(): void {
+    const msg: string = AppStorage.get<string>('appToastMsg') ?? '';
+    if (msg.length > 0) {
+      try {
+        this.getUIContext().getPromptAction().showToast({ message: msg, duration: 2600 });
+      } catch (err) {
+        YLogger.warn('Index: app toast failed ' + (err as Error).message);
+      }
+    }
   }
 
   private showSplash(): boolean {
@@ -75,8 +90,14 @@ struct Index {
   }
 
   private onDeclinePrivacy(): void {
-    const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
-    ctx.terminateSelf();
+    try {
+      const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      ctx.terminateSelf().catch((err: Error) => {
+        YLogger.warn('Index: terminateSelf failed ' + err.message);
+      });
+    } catch (err) {
+      YLogger.warn('Index: host context failed ' + (err as Error).message);
+    }
   }
 
   // 权限说明：核心播放不需要任何运行时权限，只有「应用接续」需要设备互联权限

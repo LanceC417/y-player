@@ -1,6 +1,6 @@
 import { AbilityConstant, UIAbility, Want, ConfigurationConstant, common, Configuration } from '@kit.AbilityKit';
 import { window, display } from '@kit.ArkUI';
-import { BusinessError } from '@kit.BasicServicesKit';
+import { BusinessError, deviceInfo, SuppressWarnings, SuppressWarningsType } from '@kit.BasicServicesKit';
 import { YLogger } from '../common/YLogger';
 import { ThemeManager } from '../common/Theme';
 import { BreakpointManager } from '../common/Breakpoint';
@@ -137,16 +137,26 @@ export default class EntryAbility extends UIAbility {
 
 
   onWindowStageCreate(windowStage: window.WindowStage): void {
-    const mainWindow: window.Window = windowStage.getMainWindowSync();
-    this.mainWindow = mainWindow;
-    BreakpointManager.watch(mainWindow);
-    this.enterFullScreen(mainWindow);
+    let mainWindow: window.Window | undefined = undefined;
+    try {
+      mainWindow = windowStage.getMainWindowSync();
+    } catch (err) {
+      YLogger.warn(`${TAG}: getMainWindowSync failed ${(err as Error).message}`);
+    }
+    if (mainWindow !== undefined) {
+      this.mainWindow = mainWindow;
+      BreakpointManager.watch(mainWindow);
+      this.enterFullScreen(mainWindow);
+    }
+    const mainWin: window.Window | undefined = mainWindow;
     windowStage.loadContent('pages/Index', (err: BusinessError) => {
       if (err.code) {
         YLogger.error(`${TAG}: loadContent failed ${err.message}`);
         return;
       }
-      this.readInsets(mainWindow);
+      if (mainWin !== undefined) {
+        this.readInsets(mainWin);
+      }
       YLogger.info(`${TAG}: windowStage ready`);
     });
   }
@@ -165,10 +175,15 @@ export default class EntryAbility extends UIAbility {
     }
   }
 
+  // 已按 deviceInfo.DeviceTypes.TYPE_2IN1 做了运行时短路，静态多设备检查可安全抑制
+  @SuppressWarnings({ rules: [SuppressWarningsType.SYSCAP, SuppressWarningsType.COMPATIBILITY] })
   private applySystemBarStyle(win: window.Window): void {
+    // 2in1（PC 形态）没有系统状态栏/导航栏，该 API 在其上不可用：直接跳过，不再调用后 catch
+    if (deviceInfo.deviceType === deviceInfo.DeviceTypes.TYPE_2IN1) {
+      return;
+    }
     const isDark: boolean = AppStorage.get<boolean>('isDark') ?? true;
     const content: string = isDark ? '#FFFFFF' : '#000000';
-    // 2in1 上 setWindowSystemBarProperties 不可用：失败只记日志，不影响内容
     win.setWindowSystemBarProperties({
       statusBarColor: '#00000000',
       statusBarContentColor: content,

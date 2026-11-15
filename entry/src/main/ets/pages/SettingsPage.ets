@@ -5,6 +5,12 @@ import { APP_NAME, VERSION, SPEEDS } from '../common/Constants';
 import { LibraryVM } from '../viewmodel/LibraryVM';
 import { Prefs } from '../service/Prefs';
 import { PrivacyPolicyPanel } from '../components/PrivacyPolicyPanel';
+import { YLogger } from '../common/YLogger';
+
+interface ToastSpec {
+  message: string;
+  duration?: number;
+}
 
 // 设置页严格「分类分行」：分类小标题左对齐在卡片上方，卡片内每行纯文字，
 // 右侧只读灰字 / 下拉 / 按钮；行高 56，不加分隔线，靠留白分组。
@@ -28,6 +34,14 @@ export struct SettingsPage {
   @StorageLink('scanError') scanError: string = '';
   @Prop bottomInset: number = 88;
   @State showPolicy: boolean = false;
+
+  private safeToast(opt: ToastSpec): void {
+    try {
+      this.getUIContext().getPromptAction().showToast({ message: opt.message, duration: opt.duration ?? 2000 });
+    } catch (err) {
+      YLogger.warn('SettingsPage: toast failed ' + (err as Error).message);
+    }
+  }
 
   private themeIndex(): number {
     const i: number = THEME_MODES.indexOf(this.themeMode);
@@ -122,7 +136,7 @@ export struct SettingsPage {
           .onClick(() => {
             AppStorage.setOrCreate('themeMode', m);
             Prefs.setString('themeMode', m);
-            ThemeManager.apply(getContext(this) as common.UIAbilityContext);
+            ThemeManager.apply(this.getUIContext().getHostContext() as common.UIAbilityContext);
           })
       }, (m: string) => m)
     }
@@ -268,7 +282,7 @@ export struct SettingsPage {
         .fontColor(pal(this.isDark).text)
       Blank()
       this.actionButton(this.pipSupported() ? '已支持' : '当前设备不支持', false, () => {
-        this.getUIContext().getPromptAction().showToast({
+        this.safeToast({
           message: this.pipSupported()
             ? '播放页点「小窗」，或上滑回桌面自动进入小窗'
             : '当前设备/系统未提供画中画能力'
@@ -281,12 +295,12 @@ export struct SettingsPage {
   }
 
   async rescan(): Promise<void> {
-    this.getUIContext().getPromptAction().showToast({ message: '正在重新扫描…' });
+    this.safeToast({ message: '正在重新扫描…' });
     const before: number = LibraryVM.library().length;
     await LibraryVM.rescan();
     const err: string = AppStorage.get<string>('scanError') ?? '';
     if (err.length > 0) {
-      this.getUIContext().getPromptAction().showToast({ message: '扫描失败：' + err });
+      this.safeToast({ message: '扫描失败：' + err });
       return;
     }
     const after: number = LibraryVM.library().length;
@@ -301,7 +315,7 @@ export struct SettingsPage {
     if (revoked > 0) {
       msg += '；' + revoked + ' 个导入条目授权失效';
     }
-    this.getUIContext().getPromptAction().showToast({ message: msg, duration: 2600 });
+    this.safeToast({ message: msg, duration: 2600 });
   }
 
   @Builder

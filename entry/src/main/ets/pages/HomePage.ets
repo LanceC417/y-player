@@ -1,4 +1,4 @@
-import { router, uiMaterial, LengthMetrics } from '@kit.ArkUI';
+import { uiMaterial, LengthMetrics } from '@kit.ArkUI';
 import { pal } from '../common/Theme';
 import {
   HOME_ACTION_BOTTOM,
@@ -26,10 +26,16 @@ import { MediaScanner } from '../model/MediaScanner';
 import { LibraryVM } from '../viewmodel/LibraryVM';
 import { ImportManager } from '../service/ImportManager';
 import { AppSession } from '../service/AppSession';
+import { YLogger } from '../common/YLogger';
 import { Prefs } from '../service/Prefs';
 import { FileOps, DeleteResult } from '../service/FileOps';
 import { MediaRow } from '../components/MediaRow';
 import { MediaGrid } from '../components/MediaGrid';
+
+interface ToastSpec {
+  message: string;
+  duration?: number;
+}
 
 // LazyForEach 数据源：只渲染视口附近条目，避免 300-500 个视频一次性建缩略图（P0-6）。
 class MediaDataSource implements IDataSource {
@@ -104,6 +110,14 @@ export struct HomePage {
   private gridSource: MediaDataSource = new MediaDataSource();
   private lastAutoScan: number = 0;
 
+  private safeToast(opt: ToastSpec): void {
+    try {
+      this.getUIContext().getPromptAction().showToast({ message: opt.message, duration: opt.duration ?? 2000 });
+    } catch (err) {
+      YLogger.warn('HomePage: toast failed ' + (err as Error).message);
+    }
+  }
+
   aboutToAppear(): void {
     AppStorage.setOrCreate('sortMode', normalizeSort(this.sortMode));
     // 组件重建（切 Tab 回来）时，多选态必须复位，否则底部胶囊会停在「收藏 / 删除」
@@ -174,7 +188,7 @@ export struct HomePage {
       item = LibraryVM.library().find((m: MediaItem) => m.kind === MediaKind.Video && m.name === name);
     }
     if (item === undefined) {
-      this.getUIContext().getPromptAction().showToast({
+      this.safeToast({
         message: '接续片源不在这台设备上，请先通过导入或分享把文件放进来'
       });
       return;
@@ -204,13 +218,13 @@ export struct HomePage {
     const revoked: number = AppStorage.get<number>('importRevoked') ?? 0;
     if (revoked > 0) {
       AppStorage.setOrCreate('importRevoked', 0);
-      this.getUIContext().getPromptAction().showToast({
+      this.safeToast({
         message: '有 ' + revoked + ' 个导入条目授权已失效，点按条目重新导入'
       });
     }
     const truncated: number = AppStorage.get<number>('scanTruncated') ?? 0;
     if (truncated > 0) {
-      this.getUIContext().getPromptAction().showToast({ message: '有 ' + truncated + ' 个目录超过 8 层，已跳过' });
+      this.safeToast({ message: '有 ' + truncated + ' 个目录超过 8 层，已跳过' });
     }
   }
 
@@ -353,7 +367,8 @@ export struct HomePage {
       'index': index,
       'resume': resume
     };
-    router.pushUrl({ url: 'pages/PlayerPage', params: params });
+    this.getUIContext().getRouter().pushUrl({ url: 'pages/PlayerPage', params: params })
+      .catch((err: Error) => YLogger.warn(`push player failed: ${err.message}`));
   }
 
   async doImport(mode: string = 'files'): Promise<void> {
@@ -377,18 +392,18 @@ export struct HomePage {
       if (sessionOnly > 0) {
         msg += '；' + sessionOnly + ' 项仅本次可用（未获得长期授权）';
       }
-      this.getUIContext().getPromptAction().showToast({ message: msg, duration: 2600 });
+      this.safeToast({ message: msg, duration: 2600 });
       // 无论本次是否扫到视频都要强制重扫：重新导入同一目录时 n 可能为 0，
       // 且可能已有扫描在跑；不强刷的话旧条目会一直停在 unavailable。
       await LibraryVM.rescan(true);
       this.refresh();
       const err: string = AppStorage.get<string>('scanError') ?? '';
       if (this.items.length === 0 && err.length > 0) {
-        this.getUIContext().getPromptAction().showToast({ message: '扫描失败：' + err });
+        this.safeToast({ message: '扫描失败：' + err });
       }
     } catch (err) {
       const message: string = (err as Error).message;
-      this.getUIContext().getPromptAction().showToast({
+      this.safeToast({
         message: message.indexOf('不支持') >= 0 ? message : '导入取消或失败'
       });
     }
@@ -474,12 +489,12 @@ export struct HomePage {
   doFavorite(): void {
     const targets: MediaItem[] = this.selectedItems().filter((it: MediaItem) => it.kind === MediaKind.Video);
     if (targets.length === 0) {
-      this.getUIContext().getPromptAction().showToast({ message: '文件夹不支持收藏' });
+      this.safeToast({ message: '文件夹不支持收藏' });
       return;
     }
     const uris: string[] = targets.map((it: MediaItem) => it.uri);
     const n: number = LibraryVM.addFavorites(uris);
-    this.getUIContext().getPromptAction().showToast({
+    this.safeToast({
       message: n > 0 ? '已收藏 ' + n + ' 项' : '所选项目已在收藏中'
     });
     this.exitSelect();
@@ -551,7 +566,7 @@ export struct HomePage {
     const count: number = targets.length;
     this.exitSelect();
     this.refresh();
-    this.getUIContext().getPromptAction().showToast({ message: '已从列表移除 ' + count + ' 项（文件仍在磁盘上）' });
+    this.safeToast({ message: '已从列表移除 ' + count + ' 项（文件仍在磁盘上）' });
   }
 
   async doDelete(): Promise<void> {
@@ -586,7 +601,7 @@ export struct HomePage {
     if (res.blocked > 0 && res.ok > 0) {
       msg += '，' + res.blocked + ' 项受保护未删除';
     }
-    this.getUIContext().getPromptAction().showToast({ message: msg });
+    this.safeToast({ message: msg });
   }
 
   // ---------------- 视觉 ----------------
