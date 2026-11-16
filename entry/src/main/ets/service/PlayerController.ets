@@ -3,8 +3,11 @@ import { avSession as AVSessionManager } from '@kit.AVSessionKit';
 import { common, wantAgent } from '@kit.AbilityKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { BusinessError, SuppressWarnings, SuppressWarningsType } from '@kit.BasicServicesKit';
+import { image } from '@kit.ImageKit';
 import { YLogger } from '../common/YLogger';
 import { SPEEDS } from '../common/Constants';
+import { MediaItem } from '../model/MediaItem';
+import { ThumbnailService, THUMB_WIDTH, THUMB_HEIGHT } from './ThumbnailService';
 
 const TAG: string = 'PlayerController';
 
@@ -42,6 +45,11 @@ export class PlayerController {
   private boostPrevSpeed: number = 1.0;
   // 保存 surfaceId：真机上偶发「有声音没画面」，prepared 后重新绑定一次 surface 可恢复
   private surfaceId: string = '';
+  // 播控中心元数据：标题 / 片长 / 封面（N-P2-8）
+  private metaTitle: string = '';
+  private coverKey: string = '';
+  private coverPm: image.PixelMap | undefined = undefined;
+  private sessionGen: number = 0;
   cb?: PlayerCallbacks;
 
   async load(uri: string, surfaceId: string, resumeMs: number): Promise<void> {
@@ -51,6 +59,11 @@ export class PlayerController {
       return;
     }
     this.currentUri = uri;
+    // 新片源从零开始：避免 initSession/prepared 之前的元数据沿用上一集的片长/进度（N-P2-9）
+    this.duration = 0;
+    this.time = 0;
+    this.videoWidth = 0;
+    this.videoHeight = 0;
     let opened: fs.File | undefined = undefined;
     try {
       opened = await fs.open(uri, fs.OpenMode.READ_ONLY);
@@ -80,12 +93,22 @@ export class PlayerController {
       throw err as Error;
     }
     if (created === undefined) {
+      try {
+        fs.closeSync(file);
+      } catch (err) {
+        // 忽略
+      }
       return;
     }
     const player: media.AVPlayer = created;
     if (gen !== this.generation) {
       try {
         await player.release();
+      } catch (err) {
+        // 忽略
+      }
+      try {
+        fs.closeSync(file);
       } catch (err) {
         // 忽略
       }
@@ -116,6 +139,7 @@ export class PlayerController {
       }
       this.duration = d;
       this.cb?.onDuration?.(d);
+      this.applyMetadata().catch(() => {});
     });
     player.on('error', (err: BusinessError) => {
       this.fail(gen, err.message);
@@ -158,6 +182,7 @@ export class PlayerController {
         // 部分版本不提供尺寸
       }
       this.cb?.onDuration?.(player.duration);
+      this.applyMetadata().catch(() => {});
       try {
         player.videoScaleType = media.VideoScaleType.VIDEO_SCALE_TYPE_SCALED_ASPECT;
       } catch (err) {
@@ -317,6 +342,8 @@ export class PlayerController {
   }
 
   private async releaseResources(): Promise<void> {
+    this.sessionGen++;
+    this.releaseCover();
     const player: media.AVPlayer | undefined = this.avPlayer;
     this.avPlayer = undefined;
     if (player !== undefined) {
@@ -348,8 +375,12 @@ export class PlayerController {
   }
 
   // 播控中心 / 长按 2x 同步（AVSession）：注册完整命令监听，否则控制中心点暂停不生效（P1-1）。
-  async initSession(ctx: common.UIAbilityContext, title: string): Promise<void> {
+  // item 用于片长/封面元数据；封面从缩略图缓存租用，session 销毁时归还（N-P2-8）。
+  async initSession(ctx: common.UIAbilityContext, item: MediaItem): Promise<void> {
+    const gen: number = ++this.sessionGen;
     try {
+      this.releaseCover();
+      this.metaTitle = item.name;
       if (this.session !== undefined) {
         try {
           await this.session.destroy();
@@ -360,18 +391,62 @@ export class PlayerController {
       }
       const session: AVSessionManager.AVSession = await AVSessionManager.createAVSession(ctx, 'yvideo-session', 'video');
       this.session = session;
-      const meta: AVSessionManager.AVMetadata = {
-        assetId: this.currentUri,
-        title: title
-      };
-      await session.setAVMetadata(meta);
+      await this.applyMetadata();
       await session.setSupportedPlaySpeeds(SPEEDS);
       await session.activate();
       this.registerSessionCommands(session);
       await this.setLaunchAbility(ctx, session);
       await this.syncSession();
+      // 封面异步加载，不阻塞起播；session 已被替换/释放时立即归还引用
+      this.loadCover(item, gen).catch((err: Error) => {
+        YLogger.warn(TAG + ': cover load failed ' + err.message);
+      });
     } catch (err) {
       YLogger.warn(TAG + ': avSession init failed: ' + (err as Error).message);
+    }
+  }
+
+  private async loadCover(item: MediaItem, gen: number): Promise<void> {
+    const pm: image.PixelMap | null = await ThumbnailService.load(item.uri, THUMB_WIDTH, THUMB_HEIGHT, item.modifiedTime);
+    if (pm === null) {
+      return;
+    }
+    const key: string = ThumbnailService.keyOf(item.uri, THUMB_WIDTH, THUMB_HEIGHT, item.modifiedTime);
+    if (gen !== this.sessionGen || this.session === undefined) {
+      ThumbnailService.releaseKey(key);
+      return;
+    }
+    this.coverKey = key;
+    this.coverPm = pm;
+    await this.applyMetadata();
+  }
+
+  private releaseCover(): void {
+    if (this.coverKey.length > 0) {
+      ThumbnailService.releaseKey(this.coverKey);
+      this.coverKey = '';
+    }
+    this.coverPm = undefined;
+  }
+
+  private async applyMetadata(): Promise<void> {
+    if (this.session === undefined) {
+      return;
+    }
+    try {
+      const meta: AVSessionManager.AVMetadata = {
+        assetId: this.currentUri,
+        title: this.metaTitle
+      };
+      if (this.duration > 0) {
+        meta.duration = this.duration;
+      }
+      if (this.coverPm !== undefined) {
+        meta.mediaImage = this.coverPm;
+      }
+      await this.session.setAVMetadata(meta);
+    } catch (err) {
+      YLogger.warn(TAG + ': setAVMetadata failed ' + (err as Error).message);
     }
   }
 
@@ -473,6 +548,9 @@ export class PlayerController {
         speed: this.speed,
         position: { elapsedTime: this.time, updateTime: Date.now() }
       };
+      if (this.duration > 0) {
+        ps.duration = this.duration;
+      }
       await this.session.setAVPlaybackState(ps);
     } catch (err) {
       // 播控中心不可用不影响本地播放

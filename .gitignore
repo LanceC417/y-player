@@ -14,6 +14,9 @@
 **/*.p12
 **/*.cer
 **/*.p7b
+# 本机签名配置由 scripts/setup-signing.mjs 生成，不进仓库（P1-13）
+/build-profile.json5
+/signing.local.json
 
 # OS / editor
 .DS_Store

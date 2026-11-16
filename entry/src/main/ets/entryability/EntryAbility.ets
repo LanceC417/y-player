@@ -6,7 +6,6 @@ import { ThemeManager } from '../common/Theme';
 import { BreakpointManager } from '../common/Breakpoint';
 import { AppSession } from '../service/AppSession';
 import { SortMode, normalizeSort } from '../common/Constants';
-import { MediaItem } from '../model/MediaItem';
 import { Prefs } from '../service/Prefs';
 import { LibraryVM } from '../viewmodel/LibraryVM';
 
@@ -16,20 +15,22 @@ export default class EntryAbility extends UIAbility {
   private mainWindow?: window.Window;
 
   onCreate(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
-    // 持久化状态（本地 Preferences 底座）
-    PersistentStorage.persistProp('themeMode', 'system');
-    PersistentStorage.persistProp('defaultSpeedIdx', 1);
-    PersistentStorage.persistProp('sortMode', SortMode.Name);
-    PersistentStorage.persistProp('viewMode', 'list');
-    PersistentStorage.persistProp('favorites', [] as string[]);
-    PersistentStorage.persistProp('progressMap', {} as Record<string, number>);
-    PersistentStorage.persistProp('recentMap', {} as Record<string, number>);
-    PersistentStorage.persistProp('externals', [] as string[]);
-    PersistentStorage.persistProp('importFolders', [] as string[]);
-    PersistentStorage.persistProp('hiddenUris', [] as string[]);
-    PersistentStorage.persistProp('workDirUri', '');
-    PersistentStorage.persistProp('workDirVer', 0);
-    PersistentStorage.persistProp('library', [] as MediaItem[]);
+    // 只设首帧默认值；真正持久化统一走 Prefs（LibraryVM.hydrate 回灌，P2-3 / N-P2-2）。
+    // library 是扫描结果，可由文件系统重建，不再持久化（N-P2-2）。
+    AppStorage.setOrCreate('themeMode', 'system');
+    AppStorage.setOrCreate('defaultSpeedIdx', 1);
+    AppStorage.setOrCreate('sortMode', SortMode.Name);
+    AppStorage.setOrCreate('viewMode', 'list');
+    AppStorage.setOrCreate('favorites', [] as string[]);
+    AppStorage.setOrCreate('progressMap', {} as Record<string, number>);
+    AppStorage.setOrCreate('recentMap', {} as Record<string, number>);
+    AppStorage.setOrCreate('durationMap', {} as Record<string, number>);
+    AppStorage.setOrCreate('finishedMap', {} as Record<string, boolean>);
+    AppStorage.setOrCreate('externals', [] as string[]);
+    AppStorage.setOrCreate('importFolders', [] as string[]);
+    AppStorage.setOrCreate('hiddenUris', [] as string[]);
+    AppStorage.setOrCreate('workDirUri', '');
+    AppStorage.setOrCreate('workDirVer', 0);
 
     // 全屏安全区（进入页面前先给默认值，避免首帧跳动）
     AppStorage.setOrCreate('safeTop', 38);
@@ -48,6 +49,9 @@ export default class EntryAbility extends UIAbility {
     AppStorage.setOrCreate('homeBackTick', 0);
     AppStorage.setOrCreate('foregroundTick', 0);
     AppStorage.setOrCreate('continueTick', 0);
+    // 前后台信号：播放页用 appInBackground + appBgTick/appFgTick 判断 PiP 是否真的接管（N-P1-6 / R3-P2-3）
+    AppStorage.setOrCreate('appInBackground', false);
+    AppStorage.setOrCreate('appFgTick', 0);
     // 隐私同意状态：默认未就绪 + 未同意，读取落盘值后再放行 UI（避免首帧闪现弹窗）
     AppStorage.setOrCreate('privacyReady', false);
     AppStorage.setOrCreate('privacyAccepted', false);
@@ -76,7 +80,7 @@ export default class EntryAbility extends UIAbility {
       YLogger.warn(`${TAG}: hydrate failed ${(err as Error).message}`);
     }
 
-    // 冷启动恢复小设置：force-stop 时 PersistentStorage 可能来不及落盘，Prefs 是显式 flush 的（P2-3）
+    // 冷启动恢复小设置：统一从 Prefs 读回（唯一持久化通道，P2-3）
     try {
       const themeRaw: string = await Prefs.getString('themeMode', '');
       if (themeRaw.length > 0) {
@@ -124,14 +128,18 @@ export default class EntryAbility extends UIAbility {
   // 回到前台时复位多选态：多选是临时操作，不应跨后台/恢复遗留（避免底部胶囊停在「收藏 / 删除」）
   onForeground(): void {
     AppStorage.setOrCreate('homeSelecting', false);
+    AppStorage.setOrCreate('appInBackground', false);
+    // 播放页据此取消「退后台后等待 PiP STARTED」的兜底定时器（R3-P2-3）
+    AppStorage.setOrCreate('appFgTick', (AppStorage.get<number>('appFgTick') ?? 0) + 1);
     // 首页据此做一次节流 rescan（P1-19：外部新增文件回到前台能看到）
     AppStorage.setOrCreate('foregroundTick', (AppStorage.get<number>('foregroundTick') ?? 0) + 1);
   }
 
   // 退到后台时统一落盘一次，保证退出应用不丢观看进度/收藏
   onBackground(): void {
+    AppStorage.setOrCreate('appInBackground', true);
     LibraryVM.persistAll();
-    // 播放页据此：PiP 不可用/未建成时退后台暂停（见 PlayerPage.onAppBg）
+    // 播放页据此：PiP 不可用/未真正 STARTED 时退后台暂停（见 PlayerPage.onAppBg）
     AppStorage.setOrCreate('appBgTick', (AppStorage.get<number>('appBgTick') ?? 0) + 1);
   }
 

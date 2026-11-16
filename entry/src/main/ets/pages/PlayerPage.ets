@@ -1,7 +1,8 @@
 import { window, PiPWindow } from '@kit.ArkUI';
-import { common, Want } from '@kit.AbilityKit';
+import { common, Want, wantConstant } from '@kit.AbilityKit';
 import { deviceInfo, SuppressWarnings, SuppressWarningsType } from '@kit.BasicServicesKit';
 import { SPEEDS, LONG_PRESS_SPEED, AUTO_HIDE_MS } from '../common/Constants';
+import { fmtClock } from '../common/Format';
 import { MediaItem } from '../model/MediaItem';
 import { PlayerController } from '../service/PlayerController';
 import { DemuxPlayer } from '../service/DemuxPlayer';
@@ -26,6 +27,7 @@ struct PlayerPage {
   @StorageLink('safeTop') safeTop: number = 0;
   @StorageLink('safeBottom') safeBottom: number = 0;
   @StorageLink('appBgTick') @Watch('onAppBg') appBgTick: number = 0;
+  @StorageLink('appFgTick') @Watch('onAppFg') appFgTick: number = 0;
   @State surfaceId: string = '';
   @State playing: boolean = false;
   @State showControls: boolean = true;
@@ -60,6 +62,13 @@ struct PlayerPage {
   private lastUiTap: number = 0;
   // 画中画控制器（首次点「小窗」时创建并复用）
   private pip: PiPWindow.PiPController | undefined = undefined;
+  // PiP 是否真的进入 STARTED：仅创建控制器不代表已接管画面（N-P1-6）
+  private pipStarted: boolean = false;
+  // 「点小窗后 180ms 把应用退后台」的定时器（R3-P2-3）
+  private pipBgTimer: number = -1;
+  // 退后台后等待系统自动 PiP 真正 STARTED 的兜底定时器（N-P1-6）
+  private bgPipTimer: number = -1;
+  private destroyed: boolean = false;
 
   private safeToast(opt: ToastSpec): void {
     try {
@@ -96,6 +105,9 @@ struct PlayerPage {
   }
 
   private syncSurface(): void {
+    if (this.destroyed) {
+      return;
+    }
     try {
       const id: string = this.xc.getXComponentSurfaceId();
       if (id.length > 0) {
@@ -108,8 +120,10 @@ struct PlayerPage {
   }
 
   aboutToDisappear(): void {
-    // 定时器 / 选集面板都要收掉，避免页面销毁后仍触发一次 showControls=false（P2-20/P2-23）
+    // 先标记销毁：所有延迟回调（自动隐藏 / 退后台 / PiP 转场）都不再操作页面（R3-P2-3）
+    this.destroyed = true;
     this.cancelHide();
+    this.cancelPipTimers();
     this.panelOpen = false;
     this.persistProgress(false);
     this.ctrl.release().catch(() => {});
@@ -117,9 +131,21 @@ struct PlayerPage {
     this.restoreOrientation();
     if (this.pip !== undefined) {
       // 先关自动小窗再 stop：否则页面销毁瞬间系统仍可能自动拉起一个空窗口
+      this.pipStarted = false;
       this.pip.setAutoStartEnabled(false);
       this.pip.stopPiP().catch(() => {});
       this.pip = undefined;
+    }
+  }
+
+  private cancelPipTimers(): void {
+    if (this.pipBgTimer >= 0) {
+      clearTimeout(this.pipBgTimer);
+      this.pipBgTimer = -1;
+    }
+    if (this.bgPipTimer >= 0) {
+      clearTimeout(this.bgPipTimer);
+      this.bgPipTimer = -1;
     }
   }
 
@@ -154,8 +180,16 @@ struct PlayerPage {
       },
       onComplete: () => this.onEnded(),
       onError: (m: string) => {
+        // 出错必须停止并释放播放器：否则解码失败/格式不支持时旧音频仍在播（N-P2-10 / R3-P1-1）
         this.errorMsg = PlayerPage.friendlyError(m);
         this.showControls = true;
+        this.playing = false;
+        this.persistProgress(false);
+        if (this.pip !== undefined) {
+          this.pipStarted = false;
+          this.pip.setAutoStartEnabled(false);
+        }
+        this.ctrl.release().catch(() => {});
       },
       onNext: () => this.nextEpisode(),
       onPrev: () => this.prevEpisode()
@@ -182,20 +216,37 @@ struct PlayerPage {
     this.fav = LibraryVM.isFavorite(item.uri);
     const chk = DemuxPlayer.check(item.ext);
     if (!chk.supported) {
+      // R3-P1-1：旧播放器必须先释放，否则旧集音频继续响、timeUpdate 还会把旧进度写进新集。
+      // 此时 idx 已指向新集但 loadedOnce=false，任何 timeUpdate 都不会被保存。
+      this.playing = false;
       this.errorMsg = chk.message;
+      this.showControls = true;
+      this.loadedOnce = false;
+      this.resumeMs = 0;
+      this.curTime = 0;
+      this.durMs = 1;
+      this.lastSavedMs = 0;
+      this.pipStarted = false;
+      if (this.pip !== undefined) {
+        this.pip.setAutoStartEnabled(false);
+      }
+      await this.ctrl.release();
       return;
     }
     this.errorMsg = '';
     this.loadedOnce = false;
     this.resumeMs = resume;
     this.curTime = resume;
+    // 切集时先用目标集自己的片长，避免进度条沿用旧集长度（N-P2-9）
+    this.durMs = Math.max(1, LibraryVM.durationOf(item.uri));
+    this.lastSavedMs = 0;
     try {
       await this.ctrl.load(item.uri, this.surfaceId, resume);
       if (token !== this.loadToken) {
         return;
       }
       const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
-      await this.ctrl.initSession(ctx, item.name);
+      await this.ctrl.initSession(ctx, item);
       if (token !== this.loadToken) {
         return;
       }
@@ -204,11 +255,16 @@ struct PlayerPage {
     } catch (err) {
       if (token === this.loadToken) {
         this.errorMsg = '无法打开该文件：' + (err as Error).message;
+        this.playing = false;
+        this.ctrl.release().catch(() => {});
       }
     }
   }
 
   private onXcLoad(): void {
+    if (this.destroyed) {
+      return;
+    }
     const id: string = this.xc.getXComponentSurfaceId();
     this.surfaceId = id;
     if (this.pendingLoad) {
@@ -247,6 +303,7 @@ struct PlayerPage {
 
   private onEnded(): void {
     this.playing = false;
+    this.pipStarted = false;
     if (this.pip !== undefined) {
       this.pip.setAutoStartEnabled(false);
     }
@@ -254,12 +311,20 @@ struct PlayerPage {
     if (this.list.length > 0) {
       LibraryVM.markFinished(this.list[this.idx].uri, true);
     }
+    // 先清接续点：旧实现 persistProgress(true) 会把 continuePos 留在片尾，
+    // 下次「继续播放 / 接续」从片尾起播又立刻播完（R3-P3-6）。
+    this.clearContinue();
     if (this.idx < this.list.length - 1) {
       this.switchTo(this.idx + 1, 0);
     } else {
       LibraryVM.saveProgress(this.list[this.idx].uri, 0);
       this.safeToast({ message: '已是最后一集' });
     }
+  }
+
+  private clearContinue(): void {
+    AppStorage.setOrCreate('continueUri', '');
+    AppStorage.setOrCreate('continuePos', 0);
   }
 
   private hasPrev(): boolean {
@@ -277,7 +342,7 @@ struct PlayerPage {
     }
     this.persistProgress(true);
     const target: number = this.idx - 1;
-    this.switchTo(target, LibraryVM.progressOf(this.list[target].uri));
+    this.switchTo(target, LibraryVM.resumeOf(this.list[target].uri));
   }
 
   private nextEpisode(): void {
@@ -286,12 +351,12 @@ struct PlayerPage {
     }
     this.persistProgress(true);
     const target: number = this.idx + 1;
-    this.switchTo(target, LibraryVM.progressOf(this.list[target].uri));
+    this.switchTo(target, LibraryVM.resumeOf(this.list[target].uri));
   }
 
   // 提前创建 PiP 控制器并打开 autoStart：上滑回桌面时系统自动进入小窗
   private async prepareAutoPiP(): Promise<void> {
-    if (this.pip !== undefined || !PiPWindow.isPiPEnabled()) {
+    if (this.destroyed || this.pip !== undefined || !PiPWindow.isPiPEnabled()) {
       return;
     }
     try {
@@ -307,14 +372,30 @@ struct PlayerPage {
         config.contentHeight = this.ctrl.videoHeight;
       }
       const controller: PiPWindow.PiPController = await PiPWindow.create(config);
+      if (this.destroyed) {
+        // 页面在创建期间退出：不要留下一个无人管理的 PiP 控制器
+        controller.stopPiP().catch(() => {});
+        return;
+      }
+      this.pipStarted = false;
       // 不在 prepared 时无条件开启：只有 playing 才允许上滑自动小窗
       controller.setAutoStartEnabled(this.playing);
       controller.on('stateChange', (state: PiPWindow.PiPState) => {
+        if (this.destroyed) {
+          return;
+        }
         if (state === PiPWindow.PiPState.STOPPED) {
           // 用户点小窗上的 X：必须停止播放，否则后台还在出声
+          this.pipStarted = false;
           this.persistProgress(true);
           this.ctrl.pause();
         } else if (state === PiPWindow.PiPState.STARTED) {
+          // 真正接管画面：取消「退后台等待 STARTED」的兜底暂停（N-P1-6）
+          this.pipStarted = true;
+          if (this.bgPipTimer >= 0) {
+            clearTimeout(this.bgPipTimer);
+            this.bgPipTimer = -1;
+          }
           this.syncSurface();
         }
       });
@@ -334,9 +415,24 @@ struct PlayerPage {
     }
   }
 
-  // 兜底：只有播放中才允许自动小窗；非播放态退后台直接暂停并关闭自动小窗，
-  // 避免返回退出后留下一个空 PiP 窗口。
+  onAppFg(): void {
+    // 回前台：取消「等待 PiP STARTED」的兜底暂停，避免用户很快回来却被暂停（R3-P2-3）
+    if (this.bgPipTimer >= 0) {
+      clearTimeout(this.bgPipTimer);
+      this.bgPipTimer = -1;
+    }
+  }
+
+  // 兜底：只有播放中且 PiP 真正 STARTED 才允许后台继续出声；
+  // 控制器已创建但系统没有真正进入小窗时，退后台 900ms 后仍未 STARTED 就暂停（N-P1-6）。
   onAppBg(): void {
+    if (this.destroyed) {
+      return;
+    }
+    if (this.bgPipTimer >= 0) {
+      clearTimeout(this.bgPipTimer);
+      this.bgPipTimer = -1;
+    }
     if (!this.playing) {
       if (this.pip !== undefined) {
         this.pip.setAutoStartEnabled(false);
@@ -346,7 +442,23 @@ struct PlayerPage {
     }
     if (this.pip === undefined) {
       this.ctrl.pause();
+      return;
     }
+    this.bgPipTimer = setTimeout(() => {
+      this.bgPipTimer = -1;
+      if (this.destroyed || !this.playing || this.pipStarted) {
+        return;
+      }
+      // 已经回到前台（appFgTick 可能丢失）：不在这里暂停
+      if (!(AppStorage.get<boolean>('appInBackground') ?? false)) {
+        return;
+      }
+      // 系统没有真正进入小窗：立即暂停，避免「无小窗但有声音」
+      if (this.pip !== undefined) {
+        this.pip.setAutoStartEnabled(false);
+      }
+      this.ctrl.pause();
+    }, 900);
   }
 
   // 画中画：系统 PiPWindow（手机/平板支持；不支持时如实提示）
@@ -361,15 +473,27 @@ struct PlayerPage {
       if (this.pip === undefined) {
         await this.prepareAutoPiP();
       }
+      if (this.destroyed) {
+        return;
+      }
       if (this.pip === undefined) {
         this.safeToast({ message: '当前设备不支持画中画' });
         return;
       }
       await this.pip.startPiP();
+      this.pipStarted = true;
       this.scheduleHide();
       // 起小窗后把应用退到后台（“推出到上一级”），小窗留在桌面上继续播放；
       // 之前不退后台 → 页面还停在播放页且画面被小窗拿走，看起来就是黑屏，返回还会把 PiP 关掉。
-      setTimeout(() => {
+      // 句柄必须保存：页面在 180ms 内退出时不能把整个 Ability 意外退后台（R3-P2-3）。
+      if (this.pipBgTimer >= 0) {
+        clearTimeout(this.pipBgTimer);
+      }
+      this.pipBgTimer = setTimeout(() => {
+        this.pipBgTimer = -1;
+        if (this.destroyed || !this.pipStarted || this.pip === undefined) {
+          return;
+        }
         if (this.is2in1()) {
           return;
         }
@@ -385,8 +509,13 @@ struct PlayerPage {
 
   private switchTo(i: number, resume: number): void {
     this.idx = i;
-    this.curTime = 0;
+    // 切集状态重置：进度条用目标集片长，保存节流从 0 重新计时（N-P2-9）
+    this.curTime = resume > 0 ? resume : 0;
+    this.durMs = Math.max(1, LibraryVM.durationOf(this.list[i].uri));
+    this.lastSavedMs = 0;
     this.loadedOnce = false;
+    this.playing = false;
+    this.pipStarted = false;
     this.loadToken++;
     this.loadCurrent(resume);
     this.scheduleHide();
@@ -406,8 +535,14 @@ struct PlayerPage {
   }
 
   private scheduleHide(): void {
+    if (this.destroyed) {
+      return;
+    }
     this.cancelHide();
     this.hideTimer = setTimeout(() => {
+      if (this.destroyed) {
+        return;
+      }
       this.showControls = false;
       // 选集面板跟随控件一起收起（P2-23）
       this.panelOpen = false;
@@ -556,19 +691,14 @@ struct PlayerPage {
       const want: Want = {
         action: 'ohos.want.action.viewData',
         uri: this.list[this.idx].uri,
-        type: 'video/*'
+        type: 'video/*',
+        // 显式把读 URI 授权传给系统播放器，避免对方拿不到文件（N-P2-10）
+        flags: wantConstant.Flags.FLAG_AUTH_READ_URI_PERMISSION
       };
       await ctx.startAbility(want);
     } catch (err) {
       this.safeToast({ message: '没有可打开该格式的系统应用' });
     }
-  }
-
-  private fmt(ms: number): string {
-    const s: number = Math.floor(ms / 1000);
-    const m: number = Math.floor(s / 60);
-    const ss: number = s % 60;
-    return (m < 10 ? '0' + m : m.toString()) + ':' + (ss < 10 ? '0' + ss : ss.toString());
   }
 
   // 播控层的圆形按钮：系统材质在播放页（普通页面）不生效，这里用半透明底 + 描边，
@@ -637,7 +767,7 @@ struct PlayerPage {
       // 音量交给系统（设备音量键 / 播控中心），不再自绘「应用音量」滑杆（按用户反馈恢复）
       // 第一行：进度条（未播放轨道加深，当前进度更清楚）
       Row({ space: 8 }) {
-        Text(this.fmt(this.curTime)).fontSize(11).fontColor('#DDDDDD')
+        Text(fmtClock(this.curTime)).fontSize(11).fontColor('#DDDDDD')
         Slider({ value: this.curTime, min: 0, max: this.durMs, style: SliderStyle.OutSet })
           .layoutWeight(1)
           .selectedColor('#3D8BFF')
@@ -657,7 +787,7 @@ struct PlayerPage {
               this.curTime = v;
             }
           })
-        Text(this.fmt(this.durMs)).fontSize(11).fontColor('#DDDDDD')
+        Text(fmtClock(this.durMs)).fontSize(11).fontColor('#DDDDDD')
       }
       .width('100%')
 
@@ -769,11 +899,6 @@ struct PlayerPage {
     })
   }
 
-  private setSpeedIndex(i: number): void {
-    this.speedIdx = i;
-    this.ctrl.setSpeed(SPEEDS[i]);
-  }
-
   @Builder
   speedMenuBuilder() {
     Menu() {
@@ -879,7 +1004,8 @@ struct PlayerPage {
               this.panelOpen = false;
               if (i !== this.idx) {
                 this.persistProgress(true);
-                this.switchTo(i, 0);
+                // 选集切集与上/下集按钮一致，恢复该集自己的进度（N-P1-2）
+                this.switchTo(i, LibraryVM.resumeOf(this.list[i].uri));
               }
             },
             onClose: () => this.panelOpen = false

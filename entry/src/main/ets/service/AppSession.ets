@@ -5,33 +5,35 @@ import { YLogger } from '../common/YLogger';
 import { PRIVACY_VERSION } from '../common/Legal';
 
 const TAG: string = 'AppSession';
+const MAX_PENDING_WANTS: number = 16;
 
 // 冷启动 / 热启动的统一入口：
 //  · Tabs 在隐私同意前不挂载，因此分享 want 也不能在同意前处理（P0-7）；
 //  · Prefs 初始化 / hydrate / 隐私状态读取是异步的，分享导入与首页扫描必须等 ready（P1-12）；
-//  · 应用接续（P0-4）的 want 参数与分享共用同一个入口，但 key 独立，避免误当成 file:// 分享。
+//  · 连续分享用数组队列，三条以上也不丢中间一条（N-P2-12）。
 export class AppSession {
   // EntryAbility 在 onCreate 里赋值；页面在扫描/导入前 await 它
   static ready: Promise<void> = Promise.resolve();
-  private static pendingWant: Want | undefined = undefined;
-  private static handling: boolean = false;
+  private static pendingWants: Want[] = [];
+  private static draining: boolean = false;
 
-  // 冷启动时先缓存 want：同意隐私 / 初始化完成后再处理
+  // 冷启动/未同意时先缓存 want：同意隐私 / 初始化完成后再处理
   static queueWant(want: Want): void {
-    AppSession.pendingWant = want;
+    if (AppSession.pendingWants.length >= MAX_PENDING_WANTS) {
+      AppSession.pendingWants.shift();
+      YLogger.warn(TAG + ': pending want queue full, drop oldest');
+    }
+    AppSession.pendingWants.push(want);
   }
 
   // 隐私弹层点「同意并继续」后调用；同时会补偿处理同意前排队的分享/接续
   static async onPrivacyAccepted(): Promise<void> {
-    const want: Want | undefined = AppSession.pendingWant;
-    AppSession.pendingWant = undefined;
-    if (want !== undefined) {
-      await AppSession.handleWant(want);
-    }
+    await AppSession.drain();
   }
 
   static async handleWant(want?: Want): Promise<void> {
     if (want === undefined) {
+      await AppSession.drain();
       return;
     }
     if (!(AppStorage.get<boolean>('privacyAccepted') ?? false)) {
@@ -39,12 +41,29 @@ export class AppSession {
       AppSession.queueWant(want);
       return;
     }
-    if (AppSession.handling) {
-      // 连续分享：排队到下一次
-      AppSession.queueWant(want);
+    AppSession.queueWant(want);
+    await AppSession.drain();
+  }
+
+  // 串行消费队列：同一时刻只处理一个 want，处理期间新来的 want 排队（N-P2-12）
+  private static async drain(): Promise<void> {
+    if (AppSession.draining) {
       return;
     }
-    AppSession.handling = true;
+    AppSession.draining = true;
+    try {
+      while (AppSession.pendingWants.length > 0) {
+        const next: Want | undefined = AppSession.pendingWants.shift();
+        if (next !== undefined) {
+          await AppSession.process(next);
+        }
+      }
+    } finally {
+      AppSession.draining = false;
+    }
+  }
+
+  private static async process(want: Want): Promise<void> {
     try {
       // 1) 应用接续：参数由发送端 EntryAbility.onContinue 写入
       const continueUri: string = AppSession.strParam(want, 'continueUri');
@@ -68,14 +87,6 @@ export class AppSession {
       }
     } catch (err) {
       YLogger.warn(TAG + ': handle want failed ' + (err as Error).message);
-    } finally {
-      AppSession.handling = false;
-      const next: Want | undefined = AppSession.pendingWant;
-      if (next !== undefined) {
-        AppSession.pendingWant = undefined;
-        // 不阻塞调用方：下一条分享重新走完整流程
-        AppSession.handleWant(next).catch((e: Error) => YLogger.warn(TAG + ': queued want failed ' + e.message));
-      }
     }
   }
 

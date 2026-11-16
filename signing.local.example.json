@@ -1,0 +1,12 @@
+{
+  "debug": {
+    "certpath": "/absolute/path/to/debug.cer",
+    "keyAlias": "debugKey",
+    "keyPassword": "<DevEco 加密口令>",
+    "profile": "/absolute/path/to/debug.p7b",
+    "signAlg": "SHA256withECDSA",
+    "storeFile": "/absolute/path/to/debug.p12",
+    "storePassword": "<DevEco 加密口令>"
+  },
+  "productSigning": "default"
+}

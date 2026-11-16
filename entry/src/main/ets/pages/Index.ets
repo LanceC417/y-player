@@ -9,6 +9,7 @@ import {
   DOCK_ITEM_WIDTH,
   DOCK_LABEL_SIZE,
   DOCK_CONTENT_GAP,
+  SPLASH_MIN_MS,
   dockInset
 } from '../common/Constants';
 import { HomePage } from './HomePage';
@@ -42,7 +43,7 @@ struct Index {
   @StorageLink('safeTop') safeTop: number = 0;
   @StorageLink('safeBottom') safeBottom: number = 0;
   @StorageLink('homeSelecting') homeSelecting: boolean = false;
-  @StorageLink('homeInFolder') homeInFolder: boolean = false;
+  // 目录深度是唯一来源：不再额外维护 homeInFolder 全局布尔（P2-15）
   @StorageLink('homeDirDepth') homeDirDepth: number = 0;
   @StorageLink('privacyReady') privacyReady: boolean = false;
   @StorageLink('privacyAccepted') privacyAccepted: boolean = false;
@@ -50,13 +51,21 @@ struct Index {
   @StorageLink('appToastTick') @Watch('onAppToast') appToastTick: number = 0;
   @State dockTab: number = 0;
   @State splashDone: boolean = false;
+  private splashTimer: number = -1;
 
   // 启动窗口图标已置为透明，logo 只由应用首帧绘制：
   // 「系统窗口仅背景 → 首帧 logo → 页面」顺序，避免两个 logo 重叠错位。
   aboutToAppear(): void {
-    setTimeout(() => {
+    this.splashTimer = setTimeout(() => {
       this.splashDone = true;
-    }, 500);
+    }, SPLASH_MIN_MS);
+  }
+
+  aboutToDisappear(): void {
+    if (this.splashTimer >= 0) {
+      clearTimeout(this.splashTimer);
+      this.splashTimer = -1;
+    }
   }
 
   // AppStorage 事件桥：service 层导入完成后弹 toast（UIContext 只在外壳这里可用）
@@ -240,7 +249,7 @@ struct Index {
     // 多选态：主胶囊收起（高度归零），由 SelectionDock 接管底部
     // 多选态（根目录）由 SelectionDock 接管；进入子目录后主 Dock 整体隐藏（目录内用页面自己的底部浮条）
     // 原设计：子目录隐藏主 Dock（由页面底部三件套接管），多选态也收起
-    .barHeight(this.homeSelecting || this.homeInFolder ? 0 : DOCK_BAR_HEIGHT)
+    .barHeight(this.homeSelecting || this.homeDirDepth > 0 ? 0 : DOCK_BAR_HEIGHT)
     .barOverlap(true)
     .barPosition(BarPosition.End)
     .divider({ mode: DividerMode.NONE })
@@ -255,7 +264,7 @@ struct Index {
       barBottomMargin: DOCK_BOTTOM_MARGIN,
       // 胶囊外不叠色块/遮罩：透明与折射全部交给系统沉浸材质
       // 子目录隐藏 Dock 时把渐变遮罩高度归零，避免残留一层「背景容器」盖住内容
-      gradientMask: { maskColor: Color.Transparent, maskHeight: this.homeInFolder ? 0 : 88 },
+      gradientMask: { maskColor: Color.Transparent, maskHeight: this.homeDirDepth > 0 ? 0 : 88 },
       adaptToHandedness: false,
       systemMaterialEffect: {
         materialType: hdsMaterial.MaterialType.IMMERSIVE,
@@ -286,7 +295,7 @@ struct Index {
           this.tabs()
 
           // 多选态底部胶囊：收藏 / 删除（子目录由 FolderDock 接管）
-          if (this.homeSelecting && !this.homeInFolder) {
+          if (this.homeSelecting && this.homeDirDepth === 0) {
             SelectionDock({
               onAction: (action: string) => {
                 AppStorage.setOrCreate('homeAction', action);
@@ -298,7 +307,7 @@ struct Index {
 
           // 子目录底部三件套：与首页主 Dock 完全同层、同材质的悬浮单胶囊。
           // 宿主透明，内容一直可见到屏幕底部；列表 bottomInset=88 保证最后一项能滚到胶囊上方。
-          if (this.homeInFolder && !this.homeSelecting) {
+          if (this.homeDirDepth > 0 && !this.homeSelecting) {
             FolderDock()
           }
 

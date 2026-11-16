@@ -7,16 +7,34 @@ import { YLogger } from '../common/YLogger';
 
 const TAG: string = 'LibraryVM';
 
-// 需要跨进程保留的键：写入 AppStorage 的同时异步落盘（显式 preferences，避免强杀丢数据）
+// 需要跨进程保留的键：统一走显式 preferences（Prefs），不再使用 PersistentStorage。
+// 启动时由 hydrate() 灌回 AppStorage；写入策略见 persistKey() 的 immediate 参数。
 const PERSIST_KEYS: string[] = [
   'favorites', 'progressMap', 'recentMap', 'durationMap', 'finishedMap', 'externals', 'importFolders',
-  'hiddenUris', 'sessionOnlyUris'
+  'hiddenUris', 'sessionOnlyUris', 'workDirUri', 'workDirVer'
 ];
 
-// 全局库状态：AppStorage + PersistentStorage 持久化（主题/排序/收藏/进度/最近/外部索引）。
+// 最近列表上限：避免 recentMap 无界增长（N-P2-3）
+const MAX_RECENT: number = 200;
+// 播放进度/片长等高频小状态的合并落盘间隔（N-P2-3）
+const FLUSH_DELAY_MS: number = 2000;
+
+export interface Playlist {
+  items: MediaItem[];
+  index: number;
+}
+
+// 全局库状态：AppStorage 作为 UI 单一数据源，Prefs 作为唯一持久化通道。
 export class LibraryVM {
   // 并发合并：首页 / 设置页 / 删除后可能同时触发 rescan，只跑一次（P1-18）
   private static inflight: Promise<void> | null = null;
+  // 查询索引：library 引用变化时重建，childrenOf / favoriteItems / recentItems 不再 O(n·m)（N-P2-4）
+  private static indexRef: MediaItem[] | null = null;
+  private static byUri: Map<string, MediaItem> = new Map();
+  private static byParent: Map<string, MediaItem[]> = new Map();
+  // 高频小状态合并落盘（N-P2-3）
+  private static pendingKeys: Set<string> = new Set();
+  private static flushTimer: number = -1;
 
   // 工作目录迁移：老版本持久化过错误的值（例如 Download 根目录），
   // workDirVer < 2 时强制重新解析一次，之后才使用缓存（避免每次 rescan 都走 picker）。
@@ -34,6 +52,8 @@ export class LibraryVM {
     const dir: string = await MediaScanner.resolveWorkDir();
     AppStorage.setOrCreate('workDirUri', dir);
     AppStorage.setOrCreate('workDirVer', 2);
+    LibraryVM.persistKey('workDirUri');
+    LibraryVM.persistKey('workDirVer');
     return dir;
   }
 
@@ -49,8 +69,6 @@ export class LibraryVM {
     }
   }
 
-  // 重新扫描：工作目录（递归）+ 外部导入的文件 + 外部导入的文件夹（递归展开）。
-  // 所有外部条目统一挂到工作目录下（parentUri = 工作目录），这样导入后立刻出现在首页。
   private static delay(ms: number): Promise<void> {
     return new Promise<void>((resolve: () => void) => {
       setTimeout(resolve, ms);
@@ -88,7 +106,6 @@ export class LibraryVM {
     }
     LibraryVM.migrateHidden();
     // 旧状态归一：父目录优先。清掉已被父导入目录覆盖的子目录，以及同一文件的 externals 重复项。
-    // 这样即使之前用旧版本导入过 VideoH/黄果/42 个视频，升级后也会收敛成「只保留父目录」。
     const rawFolders: string[] = AppStorage.get<string[]>('importFolders') ?? [];
     const normFolders: string[] = rawFolders.filter((f: string) =>
       !rawFolders.some((g: string) => g !== f && f.startsWith(g + '/')));
@@ -121,21 +138,26 @@ export class LibraryVM {
         YLogger.error(TAG + ' ensureWorkDir failed: ' + errorMsg);
       }
       let items: MediaItem[] = [];
+      let truncatedTotal: number = 0;
       if (dir.length > 0) {
         try {
           items = await MediaScanner.scan(dir, MediaOrigin.Work);
+          truncatedTotal += MediaScanner.lastTruncated;
         } catch (scanErr) {
           errorMsg = (scanErr as Error).message;
           scanFailed = true;
           YLogger.error(TAG + ' scan work dir failed: ' + errorMsg);
         }
       }
-      AppStorage.setOrCreate('scanTruncated', MediaScanner.lastTruncated);
 
       const externals: string[] = AppStorage.get<string[]>('externals') ?? [];
       const sessionOnly: string[] = AppStorage.get<string[]>('sessionOnlyUris') ?? [];
       let revoked: number = 0;
       for (const uri of externals) {
+        // 已移出的条目保留外部登记（便于恢复），但 rescan 不再读取/扫描它（R3-P2-1）
+        if (LibraryVM.isHidden(uri)) {
+          continue;
+        }
         // 只跳过「同一位置」的重复项：同一个文件既从文件夹导入、又从首页直接导入时，
         // 两处应各自保留（URI 相同、parentUri 不同），否则会出现某个目录内文件消失。
         if (items.some((it: MediaItem) => it.uri === uri && it.parentUri === dir)) {
@@ -165,16 +187,20 @@ export class LibraryVM {
         items.push(it);
       }
 
-      const rawFolders: string[] = AppStorage.get<string[]>('importFolders') ?? [];
+      const rawImport: string[] = AppStorage.get<string[]>('importFolders') ?? [];
       // 安全清理：工作目录本身 / 它的祖先（如 Download）/ 它的子目录都不允许作为「导入文件夹」，
       // 否则首页会出现应用自己的工作目录，删除时还会连带删掉原始片源。
-      const importFolders: string[] = rawFolders.filter((f: string) =>
+      const importFolders: string[] = rawImport.filter((f: string) =>
         f !== dir && !dir.startsWith(f + '/') && !f.startsWith(dir + '/'));
-      if (importFolders.length !== rawFolders.length) {
+      if (importFolders.length !== rawImport.length) {
         AppStorage.setOrCreate('importFolders', importFolders);
-        YLogger.warn(TAG + ' dropped ' + (rawFolders.length - importFolders.length) + ' unsafe import folders');
+        YLogger.warn(TAG + ' dropped ' + (rawImport.length - importFolders.length) + ' unsafe import folders');
       }
       for (const fUri of importFolders) {
+        // 已移出的目录保留登记，但不再递归扫描（恢复时再扫；R3-P2-1 / N-P2-1）
+        if (LibraryVM.isHidden(fUri)) {
+          continue;
+        }
         // 关键：应用重启后持久化授权需要重新 activate，只 persist 不会让授权生效。
         // 重复 persist 还可能把策略留在未激活状态，所以这里走 activate 优先的 ensurePermission。
         const granted: boolean = await MediaScanner.ensurePermission(fUri);
@@ -200,6 +226,7 @@ export class LibraryVM {
         }
         try {
           const sub: MediaItem[] = await MediaScanner.scan(fUri, MediaOrigin.External);
+          truncatedTotal += MediaScanner.lastTruncated;
           for (const s of sub) {
             s.transient = sessionOnly.includes(s.uri) || sessionOnly.includes(fUri);
             // 按 URI + parentUri 去重：同一文件既在导入目录里、又从首页直接导入时，
@@ -222,7 +249,10 @@ export class LibraryVM {
         }
       }
 
-      AppStorage.setOrCreate('library', items);
+      // 隐藏条目不再进入 library：首页/收藏/最近三处统一消失，重扫也不会「复活」（R3-P2-1）
+      items = items.filter((it: MediaItem) => !LibraryVM.isHidden(it.uri));
+      AppStorage.setOrCreate('scanTruncated', truncatedTotal);
+      LibraryVM.setLibrary(items);
       AppStorage.setOrCreate('importRevoked', revoked);
       if (scanFailed) {
         AppStorage.setOrCreate('scanError', errorMsg.length > 0 ? errorMsg : '扫描失败');
@@ -241,52 +271,72 @@ export class LibraryVM {
     }
   }
 
-  // 把指定键写盘（fire-and-forget，失败只记日志）
-  static persistKey(key: string): void {
+  // ---------------- 持久化 ----------------
+
+  // immediate=true：结构变更（导入/移出/删除）立即落盘；
+  // immediate=false：进度/片长/最近等高频状态合并 2s 再落盘，退后台由 persistAll 强制 flush（N-P2-3）。
+  static persistKey(key: string, immediate: boolean = true): void {
     try {
-      const value: Object | undefined = AppStorage.get<Object>(key);
-      if (value === undefined) {
+      if (immediate) {
+        const value: Object | undefined = AppStorage.get<Object>(key);
+        if (value === undefined) {
+          return;
+        }
+        Prefs.setString(key, JSON.stringify(value));
         return;
       }
-      Prefs.setString(key, JSON.stringify(value));
+      LibraryVM.pendingKeys.add(key);
+      if (LibraryVM.flushTimer >= 0) {
+        return;
+      }
+      LibraryVM.flushTimer = setTimeout(() => {
+        LibraryVM.flushPending().catch(() => {});
+      }, FLUSH_DELAY_MS);
     } catch (err) {
       YLogger.warn(TAG + ' persist ' + key + ' failed: ' + (err as Error).message);
     }
   }
 
-  // 软删除：只把条目移出索引（软连接），不动磁盘文件
-  static hiddenUris(): string[] {
-    return AppStorage.get<string[]>('hiddenUris') ?? [];
-  }
-
-  static hideUris(uris: string[]): void {
-    const hidden: string[] = LibraryVM.hiddenUris().slice();
-    for (const u of uris) {
-      if (!hidden.includes(u)) {
-        hidden.push(u);
-      }
+  private static async flushPending(): Promise<void> {
+    if (LibraryVM.flushTimer >= 0) {
+      clearTimeout(LibraryVM.flushTimer);
+      LibraryVM.flushTimer = -1;
     }
-    AppStorage.setOrCreate('hiddenUris', hidden);
-    LibraryVM.persistKey('hiddenUris');
-    AppStorage.setOrCreate('library', LibraryVM.library().filter((it: MediaItem) => !hidden.includes(it.uri)));
-  }
-
-  // 重新导入同样的文件时，必须解除之前的软删除隐藏，否则会「导入成功但列表看不到」
-  static unhideUris(uris: string[]): void {
-    if (uris.length === 0) {
+    if (LibraryVM.pendingKeys.size === 0) {
       return;
     }
-    const hidden: string[] = LibraryVM.hiddenUris();
-    const next: string[] = hidden.filter((u: string) => !uris.includes(u));
-    if (next.length !== hidden.length) {
-      AppStorage.setOrCreate('hiddenUris', next);
-      LibraryVM.persistKey('hiddenUris');
+    // 先快照再逐个删除：等待磁盘写入期间新产生的 key 不能被 clear 掉（否则丢一次进度）
+    const keys: string[] = [];
+    for (const key of LibraryVM.pendingKeys) {
+      keys.push(key);
+    }
+    for (const key of keys) {
+      const value: Object | undefined = AppStorage.get<Object>(key);
+      if (value !== undefined) {
+        await Prefs.setStringBuffered(key, JSON.stringify(value));
+      }
+      LibraryVM.pendingKeys.delete(key);
+    }
+    await Prefs.flush();
+    if (LibraryVM.pendingKeys.size > 0 && LibraryVM.flushTimer < 0) {
+      LibraryVM.flushTimer = setTimeout(() => {
+        LibraryVM.flushPending().catch(() => {});
+      }, FLUSH_DELAY_MS);
     }
   }
 
+  // 退后台/销毁前强制落盘：先取消 debounce 定时器，再逐键立即写（含 pending 中的最新值）
   static persistAll(): void {
+    if (LibraryVM.flushTimer >= 0) {
+      clearTimeout(LibraryVM.flushTimer);
+      LibraryVM.flushTimer = -1;
+    }
+    LibraryVM.pendingKeys.clear();
     for (const key of PERSIST_KEYS) {
-      LibraryVM.persistKey(key);
+      const value: Object | undefined = AppStorage.get<Object>(key);
+      if (value !== undefined) {
+        Prefs.setString(key, JSON.stringify(value));
+      }
     }
   }
 
@@ -302,18 +352,53 @@ export class LibraryVM {
         }
       }
     }
+    // 旧版本可能存下超长最近列表：启动时收敛一次（N-P2-3）
+    const recent: Record<string, number> = AppStorage.get<Record<string, number>>('recentMap') ?? {};
+    if (Object.keys(recent).length > MAX_RECENT) {
+      AppStorage.setOrCreate('recentMap', LibraryVM.trimRecent(recent));
+      LibraryVM.persistKey('recentMap');
+    }
+  }
+
+  // ---------------- 索引与查询 ----------------
+
+  private static ensureIndex(): void {
+    const all: MediaItem[] = AppStorage.get<MediaItem[]>('library') ?? [];
+    if (LibraryVM.indexRef === all) {
+      return;
+    }
+    LibraryVM.indexRef = all;
+    const byUri: Map<string, MediaItem> = new Map();
+    const byParent: Map<string, MediaItem[]> = new Map();
+    for (const it of all) {
+      byUri.set(it.uri, it);
+      const list: MediaItem[] | undefined = byParent.get(it.parentUri);
+      if (list === undefined) {
+        byParent.set(it.parentUri, [it]);
+      } else {
+        list.push(it);
+      }
+    }
+    LibraryVM.byUri = byUri;
+    LibraryVM.byParent = byParent;
+  }
+
+  private static setLibrary(items: MediaItem[]): void {
+    AppStorage.setOrCreate('library', items);
+    LibraryVM.indexRef = null;
   }
 
   static library(): MediaItem[] {
-    return AppStorage.get<MediaItem[]>('library') ?? [];
+    LibraryVM.ensureIndex();
+    return LibraryVM.indexRef ?? [];
   }
 
   static childrenOf(dirUri: string): MediaItem[] {
+    LibraryVM.ensureIndex();
     const mode: string = normalizeSort(AppStorage.get<string>('sortMode') ?? 'name');
     const recents: Record<string, number> = AppStorage.get<Record<string, number>>('recentMap') ?? {};
-    const all: MediaItem[] = LibraryVM.library();
-    const hidden: string[] = LibraryVM.hiddenUris();
-    return sortMedia(all.filter((it: MediaItem) => it.parentUri === dirUri && !hidden.includes(it.uri)), mode, recents);
+    const dirItems: MediaItem[] = LibraryVM.byParent.get(dirUri) ?? [];
+    return sortMedia(dirItems.filter((it: MediaItem) => !LibraryVM.isHidden(it.uri)), mode, recents);
   }
 
   static rootUri(): string {
@@ -330,7 +415,8 @@ export class LibraryVM {
     return name.length > 0 ? 'Download/' + name : DEFAULT_DIR_LABEL;
   }
 
-  // 收藏（本地星标、零账号）
+  // ---------------- 收藏 / 最近 / 进度 ----------------
+
   static favorites(): string[] {
     return AppStorage.get<string[]>('favorites') ?? [];
   }
@@ -340,7 +426,7 @@ export class LibraryVM {
   }
 
   static toggleFavorite(uri: string): void {
-    // 必须复制后再赋值：直接 push 原数组再 setOrCreate 同一个引用，PersistentStorage 感知不到变化
+    // 必须复制后再赋值：直接 push 原数组再 setOrCreate 同一个引用，依赖引用相等的状态可能感知不到变化
     const favs: string[] = LibraryVM.favorites().slice();
     const idx: number = favs.indexOf(uri);
     if (idx >= 0) {
@@ -368,10 +454,12 @@ export class LibraryVM {
   }
 
   static favoriteItems(): MediaItem[] {
+    LibraryVM.ensureIndex();
     const mode: string = normalizeSort(AppStorage.get<string>('sortMode') ?? 'name');
     const recents: Record<string, number> = AppStorage.get<Record<string, number>>('recentMap') ?? {};
-    const favs: string[] = LibraryVM.favorites();
-    return sortMedia(LibraryVM.library().filter((it: MediaItem) => favs.includes(it.uri)), mode, recents);
+    const favSet: Set<string> = new Set(LibraryVM.favorites());
+    return sortMedia(LibraryVM.library().filter((it: MediaItem) =>
+      favSet.has(it.uri) && !LibraryVM.isHidden(it.uri)), mode, recents);
   }
 
   // URI 是否等于前缀本身或位于该前缀之下（删除目录后清理子项用）
@@ -386,17 +474,24 @@ export class LibraryVM {
 
   // 删除后的本地状态清理：外部索引 / 导入文件夹 / 收藏 / 进度 / 最近。
   // 目录需要按前缀清理后代，否则删掉目录后子文件的收藏/进度/最近记录会残留（P1-15）。
+  // 注意：这是「真实删除」路径；软删除（从列表移除）只写 hiddenUris，保留历史（N-P1-4）。
   static forgetUris(uris: string[]): void {
     if (uris.length === 0) {
       return;
     }
     const set: Set<string> = new Set<string>(uris);
-    const externals: string[] = (AppStorage.get<string[]>('externals') ?? []).filter((u: string) => !set.has(u));
+    const externals: string[] = (AppStorage.get<string[]>('externals') ?? [])
+      .filter((u: string) => !set.has(u) && !LibraryVM.under(u, uris));
     AppStorage.setOrCreate('externals', externals);
-    const folders: string[] = (AppStorage.get<string[]>('importFolders') ?? []).filter((u: string) => !set.has(u));
+    const folders: string[] = (AppStorage.get<string[]>('importFolders') ?? [])
+      .filter((u: string) => !set.has(u) && !LibraryVM.under(u, uris));
     AppStorage.setOrCreate('importFolders', folders);
-    const sessionOnly: string[] = (AppStorage.get<string[]>('sessionOnlyUris') ?? []).filter((u: string) => !set.has(u));
+    const sessionOnly: string[] = (AppStorage.get<string[]>('sessionOnlyUris') ?? [])
+      .filter((u: string) => !set.has(u) && !LibraryVM.under(u, uris));
     AppStorage.setOrCreate('sessionOnlyUris', sessionOnly);
+    const hidden: string[] = (AppStorage.get<string[]>('hiddenUris') ?? [])
+      .filter((u: string) => !LibraryVM.under(u, uris));
+    AppStorage.setOrCreate('hiddenUris', hidden);
     const favs: string[] = (AppStorage.get<string[]>('favorites') ?? []).filter((u: string) => !LibraryVM.under(u, uris));
     AppStorage.setOrCreate('favorites', favs);
     const progress: Record<string, number> = AppStorage.get<Record<string, number>>('progressMap') ?? {};
@@ -440,7 +535,125 @@ export class LibraryVM {
     LibraryVM.persistKey('externals');
     LibraryVM.persistKey('importFolders');
     LibraryVM.persistKey('sessionOnlyUris');
-    AppStorage.setOrCreate('library', LibraryVM.library().filter((it: MediaItem) => !LibraryVM.under(it.uri, uris)));
+    LibraryVM.persistKey('hiddenUris');
+    LibraryVM.setLibrary(LibraryVM.library().filter((it: MediaItem) => !LibraryVM.under(it.uri, uris)));
+  }
+
+  // ---------------- 软删除 / 恢复 ----------------
+
+  // 软删除：只把条目移出索引（软连接），不动磁盘文件，也不清理收藏/进度（N-P1-4）。
+  static hiddenUris(): string[] {
+    return AppStorage.get<string[]>('hiddenUris') ?? [];
+  }
+
+  // 自身或祖先被隐藏：用于列表过滤、最近/收藏、可达性判断（R3-P2-1）
+  static isHidden(uri: string): boolean {
+    const hidden: string[] = LibraryVM.hiddenUris();
+    for (const h of hidden) {
+      if (uri === h || uri.startsWith(h + '/')) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static hideUris(uris: string[]): void {
+    const hidden: string[] = LibraryVM.hiddenUris().slice();
+    for (const u of uris) {
+      if (!hidden.includes(u)) {
+        hidden.push(u);
+      }
+    }
+    AppStorage.setOrCreate('hiddenUris', hidden);
+    LibraryVM.persistKey('hiddenUris');
+    LibraryVM.setLibrary(LibraryVM.library().filter((it: MediaItem) => !LibraryVM.isHidden(it.uri)));
+  }
+
+  // 重新导入同样的文件时，必须解除之前的软删除隐藏，否则会「导入成功但列表看不到」
+  static unhideUris(uris: string[]): void {
+    if (uris.length === 0) {
+      return;
+    }
+    const hidden: string[] = LibraryVM.hiddenUris();
+    const next: string[] = hidden.filter((u: string) => !uris.includes(u));
+    if (next.length !== hidden.length) {
+      AppStorage.setOrCreate('hiddenUris', next);
+      LibraryVM.persistKey('hiddenUris');
+    }
+  }
+
+  // 重新导入文件夹：目录自身及其所有后代都要解除隐藏（N-P1-4 / R3-P2-1）
+  static unhideUnder(prefixes: string[]): void {
+    if (prefixes.length === 0) {
+      return;
+    }
+    const hidden: string[] = LibraryVM.hiddenUris();
+    const next: string[] = hidden.filter((u: string) => !LibraryVM.under(u, prefixes));
+    if (next.length !== hidden.length) {
+      AppStorage.setOrCreate('hiddenUris', next);
+      LibraryVM.persistKey('hiddenUris');
+    }
+  }
+
+  // 设置页「已移除的条目」：恢复隐藏记录；外部条目重新激活授权后完整重扫。
+  static async restoreHidden(uris: string[]): Promise<number> {
+    if (uris.length === 0) {
+      return 0;
+    }
+    LibraryVM.unhideUnder(uris);
+    const externals: string[] = AppStorage.get<string[]>('externals') ?? [];
+    const folders: string[] = AppStorage.get<string[]>('importFolders') ?? [];
+    for (const u of uris) {
+      if (externals.includes(u) || folders.includes(u)) {
+        const ok: boolean = await MediaScanner.ensurePermission(u);
+        if (!ok) {
+          YLogger.warn(TAG + ' restore access failed, will mark unavailable: ' + MediaScanner.safeUri(u));
+        }
+      }
+    }
+    await LibraryVM.rescan(true);
+    return LibraryVM.library().filter((it: MediaItem) => LibraryVM.under(it.uri, uris)).length;
+  }
+
+  static async clearHidden(): Promise<void> {
+    if (LibraryVM.hiddenUris().length === 0) {
+      return;
+    }
+    AppStorage.setOrCreate('hiddenUris', [] as string[]);
+    LibraryVM.persistKey('hiddenUris');
+    await LibraryVM.rescan(true);
+  }
+
+  // ---------------- 播放列表 / 最近 / 进度 ----------------
+
+  // 连播列表统一入口：首页、最近、收藏、接续共用，避免第三处再写错（N-P1-1）
+  static playlistOf(item: MediaItem): Playlist {
+    const videos: MediaItem[] = LibraryVM.childrenOf(item.parentUri)
+      .filter((it: MediaItem) => it.kind === MediaKind.Video);
+    let index: number = videos.findIndex((v: MediaItem) => v.uri === item.uri);
+    if (index < 0) {
+      videos.unshift(item);
+      index = 0;
+    }
+    return { items: videos, index: index };
+  }
+
+  // 续播点：已看完的条目默认从头重看，避免从片尾起播后立刻再次触发播完（R3-P3-6）
+  static resumeOf(uri: string): number {
+    return LibraryVM.isFinished(uri) ? 0 : LibraryVM.progressOf(uri);
+  }
+
+  private static trimRecent(src: Record<string, number>): Record<string, number> {
+    const keys: string[] = Object.keys(src);
+    if (keys.length <= MAX_RECENT) {
+      return src;
+    }
+    keys.sort((a: string, b: string) => src[b] - src[a]);
+    const out: Record<string, number> = {};
+    for (let i = 0; i < MAX_RECENT; i++) {
+      out[keys[i]] = src[keys[i]];
+    }
+    return out;
   }
 
   // 最近（按最近播放时间倒序）
@@ -451,16 +664,19 @@ export class LibraryVM {
       map[k] = src[k];
     }
     map[uri] = Date.now();
-    AppStorage.setOrCreate('recentMap', map);
-    LibraryVM.persistKey('recentMap');
+    AppStorage.setOrCreate('recentMap', LibraryVM.trimRecent(map));
+    // 高频写入合并落盘，退后台 persistAll 强制 flush
+    LibraryVM.persistKey('recentMap', false);
   }
 
   // 条目是否还挂在当前可到达的目录树上：
   // 删除/移出目录后，旧的 library 里可能还残留父目录已失效的子视频；
   // 沿着 parentUri 往上走，必须能到达工作目录（或仍存在的导入目录根）。
   private static reachable(item: MediaItem): boolean {
+    if (LibraryVM.isHidden(item.uri)) {
+      return false;
+    }
     const root: string = LibraryVM.rootUri();
-    const hidden: string[] = LibraryVM.hiddenUris();
     const folders: string[] = AppStorage.get<string[]>('importFolders') ?? [];
     const externals: string[] = AppStorage.get<string[]>('externals') ?? [];
     const underWork: boolean = item.uri.startsWith(root + '/');
@@ -473,12 +689,11 @@ export class LibraryVM {
     let guard: number = 0;
     while (parent !== root && guard < 32) {
       guard++;
-      if (hidden.includes(parent)) {
+      if (LibraryVM.isHidden(parent)) {
         return false;
       }
-      const up: MediaItem | undefined = LibraryVM.library()
-        .find((it: MediaItem) => it.uri === parent && it.kind === MediaKind.Folder);
-      if (up === undefined) {
+      const up: MediaItem | undefined = LibraryVM.byUri.get(parent);
+      if (up === undefined || up.kind !== MediaKind.Folder) {
         return false;
       }
       top = parent;
@@ -494,28 +709,28 @@ export class LibraryVM {
   // 最近/收藏条目是否还能播放：必须仍在本库可达目录树里，且文件当前可访问。
   // 只检查 library 不够：文件被删除/移出后可能还留着旧的 recentMap 记录。
   static async isPlayable(uri: string): Promise<boolean> {
-    const item: MediaItem | undefined = LibraryVM.library()
-      .find((it: MediaItem) => it.uri === uri);
-    if (item === undefined || !LibraryVM.reachable(item)) {
+    LibraryVM.ensureIndex();
+    const item: MediaItem | undefined = LibraryVM.byUri.get(uri);
+    if (item === undefined || LibraryVM.isHidden(uri) || !LibraryVM.reachable(item)) {
       return false;
     }
     return await MediaScanner.checkAccess(uri);
   }
 
   static recentItems(): MediaItem[] {
+    LibraryVM.ensureIndex();
     const map: Record<string, number> = AppStorage.get<Record<string, number>>('recentMap') ?? {};
     const uris: string[] = Object.keys(map).sort((a: string, b: string) => map[b] - map[a]);
     const out: MediaItem[] = [];
     for (const uri of uris) {
-      const it = LibraryVM.library().find((m: MediaItem) => m.uri === uri);
-      if (it) {
+      const it: MediaItem | undefined = LibraryVM.byUri.get(uri);
+      if (it !== undefined && !LibraryVM.isHidden(uri)) {
         out.push(it);
       }
     }
     return out;
   }
 
-  // 播放进度持久化（D4）
   static progressOf(uri: string): number {
     const map: Record<string, number> = AppStorage.get<Record<string, number>>('progressMap') ?? {};
     return map[uri] ?? 0;
@@ -529,7 +744,7 @@ export class LibraryVM {
     }
     map[uri] = ms;
     AppStorage.setOrCreate('progressMap', map);
-    LibraryVM.persistKey('progressMap');
+    LibraryVM.persistKey('progressMap', false);
   }
 
   // 片长（用于进度条与「已看完」判定）
@@ -544,7 +759,7 @@ export class LibraryVM {
     }
     map[uri] = ms;
     AppStorage.setOrCreate('durationMap', map);
-    LibraryVM.persistKey('durationMap');
+    LibraryVM.persistKey('durationMap', false);
   }
 
   static durationOf(uri: string): number {
@@ -564,7 +779,7 @@ export class LibraryVM {
       map[uri] = false;
     }
     AppStorage.setOrCreate('finishedMap', map);
-    LibraryVM.persistKey('finishedMap');
+    LibraryVM.persistKey('finishedMap', false);
   }
 
   static isFinished(uri: string): boolean {

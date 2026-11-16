@@ -1,4 +1,5 @@
 import { MediaItem } from '../model/MediaItem';
+import { MediaDataSource } from '../model/MediaDataSource';
 
 // 选集：右侧悬浮单列列表。
 // 语意：当前正在播放的集 = 浅白底 + 白字加粗 + 播放图标；已看完 = 灰字 + 「已看完」。
@@ -14,8 +15,11 @@ export struct EpisodePanel {
   onPick: (idx: number) => void = () => {};
   onClose: () => void = () => {};
   private scroller: ListScroller = new ListScroller();
+  // 选集也可能上百集：与首页一样用 LazyForEach，只实例化视口附近行（N-P2-13）
+  private source: MediaDataSource = new MediaDataSource();
 
   aboutToAppear(): void {
+    this.source.update(this.items);
     setTimeout(() => {
       try {
         this.scroller.scrollToIndex(this.currentIdx, false, ScrollAlign.CENTER);
@@ -46,7 +50,7 @@ export struct EpisodePanel {
       .padding({ left: 16, right: 12, top: 10 + this.safeTop, bottom: 6 })
 
       List({ scroller: this.scroller, space: 2 }) {
-        ForEach(this.items, (it: MediaItem, idx: number) => {
+        LazyForEach(this.source, (it: MediaItem, idx: number) => {
           ListItem() {
             Row({ space: 8 }) {
               Text((idx + 1).toString())
@@ -81,7 +85,7 @@ export struct EpisodePanel {
             .onClick(() => this.onPick(idx))
           }
           .padding({ left: 6, right: 6 })
-        }, (it: MediaItem, idx: number) => it.uri + idx)
+        }, (it: MediaItem, idx: number) => it.uri + '|' + idx)
       }
       .layoutWeight(1)
       .scrollBar(BarState.Off)

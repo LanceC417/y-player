@@ -5,10 +5,16 @@ import { extOf, isVideoFile } from '../common/Constants';
 
 type WalkFn = (dirUri: string, parentUri: string, out: MediaItem[], depth: number) => Promise<void>;
 
+// 扫描结果：条目 + 超过深度上限被跳过的目录数（P2-14：taskpool 路径也要能提示）
+export interface ScanResult {
+  items: MediaItem[];
+  truncated: number;
+}
+
 // 后台扫描（taskpool worker）：把递归文件 IO 从 UI 线程移走（P1-5）。
 // 约束：并发函数只能使用「导入变量 / 局部变量」，因此辅助函数全部写成函数内局部变量。
 @Concurrent
-export async function scanDirTask(dirUri: string): Promise<MediaItem[]> {
+export async function scanDirTask(dirUri: string): Promise<ScanResult> {
   const toPath = (uri: string): string => {
     try {
       return new fileUri.FileUri(uri).path;
@@ -61,8 +67,11 @@ export async function scanDirTask(dirUri: string): Promise<MediaItem[]> {
     }
   };
 
+  // 用数组计数器而不是裸变量：@Concurrent 函数内跨闭包修改标量容易触发 ArkTS 限制
+  const counters: number[] = [0];
   const walk: WalkFn = async (dir: string, parentUri: string, out: MediaItem[], depth: number): Promise<void> => {
     if (depth > 8) {
+      counters[0]++;
       return;
     }
     let names: string[] = [];
@@ -117,5 +126,5 @@ export async function scanDirTask(dirUri: string): Promise<MediaItem[]> {
 
   const out: MediaItem[] = [];
   await walk(dirUri, dirUri, out, 0);
-  return out;
+  return { items: out, truncated: counters[0] };
 }

@@ -5,6 +5,8 @@ import { APP_NAME, VERSION, SPEEDS } from '../common/Constants';
 import { LibraryVM } from '../viewmodel/LibraryVM';
 import { Prefs } from '../service/Prefs';
 import { PrivacyPolicyPanel } from '../components/PrivacyPolicyPanel';
+import { RemovedItemsPanel } from '../components/RemovedItemsPanel';
+import { ThumbnailService } from '../service/ThumbnailService';
 import { YLogger } from '../common/YLogger';
 
 interface ToastSpec {
@@ -32,8 +34,10 @@ export struct SettingsPage {
   @StorageLink('themeMode') themeMode: string = 'system';
   @StorageLink('defaultSpeedIdx') defaultSpeedIdx: number = 1;
   @StorageLink('scanError') scanError: string = '';
+  @StorageLink('hiddenUris') hiddenUris: string[] = [];
   @Prop bottomInset: number = 88;
   @State showPolicy: boolean = false;
+  @State showRemoved: boolean = false;
 
   private safeToast(opt: ToastSpec): void {
     try {
@@ -241,6 +245,67 @@ export struct SettingsPage {
     .padding({ left: 16, right: 16 })
   }
 
+  // 已移除条目恢复入口（N-P1-5）：只打开面板，列表/恢复/清空都在面板内完成
+  @Builder
+  removedRow() {
+    Row() {
+      Column({ space: 3 }) {
+        Text('已移除的条目')
+          .fontSize(16)
+          .fontColor(pal(this.isDark).text)
+        Text('「从列表移除」后可在这里找回；不会删除磁盘文件')
+          .fontSize(11)
+          .fontColor(pal(this.isDark).sub)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
+      Blank()
+      this.actionButton('管理（' + this.hiddenUris.length + '）', false, () => {
+        this.showRemoved = true;
+      })
+    }
+    .width('100%')
+    .height(64)
+    .padding({ left: 16, right: 16 })
+  }
+
+  // 缩略图磁盘缓存清理入口（N-P2-11）
+  @Builder
+  thumbCacheRow() {
+    Row() {
+      Column({ space: 3 }) {
+        Text('缩略图磁盘缓存')
+          .fontSize(16)
+          .fontColor(pal(this.isDark).text)
+        Text('长期使用会累积；可手动清理，下次进入会重新生成')
+          .fontSize(11)
+          .fontColor(pal(this.isDark).sub)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
+      Blank()
+      this.actionButton('清理', false, () => {
+        this.clearThumbs();
+      })
+    }
+    .width('100%')
+    .height(64)
+    .padding({ left: 16, right: 16 })
+  }
+
+  private async clearThumbs(): Promise<void> {
+    try {
+      const n: number = await ThumbnailService.clearDiskCache();
+      this.safeToast({ message: n > 0 ? '已清理 ' + n + ' 个缩略图缓存' : '没有可清理的缩略图缓存' });
+    } catch (err) {
+      this.safeToast({ message: '清理失败：' + (err as Error).message });
+    }
+  }
+
   // 隐私政策入口：原来在「数据与存储」卡片里，删除重复分组后并入「关于」
   @Builder
   privacyRow() {
@@ -360,6 +425,8 @@ export struct SettingsPage {
         this.defaultDirRow()
         this.rowValue('最近扫描', this.scanError.length > 0 ? '失败：' + this.scanError : '正常')
         this.rescanRow()
+        this.removedRow()
+        this.thumbCacheRow()
       }
       .width('100%')
       .borderRadius(18)
@@ -376,7 +443,8 @@ export struct SettingsPage {
       this.sectionTitle('小窗与投播')
       Column() {
         this.pipRow()
-        this.rowValue('投播', 'AVCast · 播放器内入口')
+        // 投播尚未实现：不再虚标「播放器内入口」，与 docs/18 V2.0 规划一致（R3-P2-4）
+        this.rowValue('投播', '后续版本支持（V2.0 规划）')
       }
       .width('100%')
       .borderRadius(18)
@@ -449,6 +517,16 @@ export struct SettingsPage {
         .height('100%')
         .justifyContent(FlexAlign.Center)
         .backgroundColor('#66000000')
+      }
+
+      if (this.showRemoved) {
+        Column() {
+          RemovedItemsPanel({ onClose: () => { this.showRemoved = false; } })
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.Center)
+        .backgroundColor('#99000000')
       }
     }
     .width('100%')

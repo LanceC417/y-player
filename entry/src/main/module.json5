@@ -51,6 +51,19 @@
               { "scheme": "file", "utd": "general.mpeg", "maxFileSupported": 100 },
               { "scheme": "file", "utd": "general.directory", "maxFileSupported": 20 }
             ]
+          },
+          {
+            // 文件管理「打开方式」：没有 viewData 入口时，系统文件管理器无法直接用本应用打开视频（N-P2-7）
+            "entities": [ "entity.system.file" ],
+            "actions": [ "ohos.want.action.viewData" ],
+            "uris": [
+              { "scheme": "file", "utd": "general.video", "maxFileSupported": 1 },
+              { "scheme": "file", "utd": "general.mpeg-4", "maxFileSupported": 1 },
+              { "scheme": "file", "utd": "org.matroska.mkv", "maxFileSupported": 1 },
+              { "scheme": "file", "utd": "general.avi", "maxFileSupported": 1 },
+              { "scheme": "file", "utd": "general.ts", "maxFileSupported": 1 },
+              { "scheme": "file", "utd": "general.mpeg", "maxFileSupported": 1 }
+            ]
           }
         ]
       }

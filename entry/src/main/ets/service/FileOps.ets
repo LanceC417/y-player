@@ -15,10 +15,11 @@ export interface DeleteResult {
   failedUris: string[];
 }
 
-// 文件 / 文件夹的真实删除（多选 → 删除）。
-// 约束：只删除用户明确选中的条目；删除后清理外部索引 / 收藏 / 进度 / 最近并重扫。
-// 外部导入（importFolders 及其子项、externals）默认只做「移出索引 + 撤销授权」，
-// 真删磁盘必须由调用方显式 allowDiskDelete=true（P1-16）。
+// 文件 / 文件夹的删除（多选 → 删除）。
+// 约束：只处理用户明确选中的条目。
+//  · 工作目录内的条目：真实删除（磁盘文件），随后清理收藏/进度/最近并重扫；
+//  · 外部导入（importFolders 及其子项、externals）：只做「移出索引 + 撤销持久授权」，
+//    保留收藏/进度/最近（重导入或设置页恢复后可继续），真删磁盘必须显式 allowDiskDelete=true（P1-16 / N-P1-4）。
 export class FileOps {
   // 受保护路径：应用工作目录本身，或它的任意上级（例如误导入的 Download 根目录）
   static isProtected(uri: string): boolean {
@@ -71,8 +72,11 @@ export class FileOps {
       }
     }
     if (softUris.length > 0) {
+      // 软删除：只隐藏 + 撤销授权，不动收藏/进度/最近（N-P1-4）
       LibraryVM.hideUris(softUris);
-      LibraryVM.forgetUris(softUris);
+      for (const uri of softUris) {
+        await MediaScanner.releasePermission(uri);
+      }
     }
     if (removed.length > 0) {
       LibraryVM.forgetUris(removed);

@@ -2,7 +2,7 @@ import { fileShare, picker, fileUri } from '@kit.CoreFileKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { taskpool } from '@kit.ArkTS';
 import { MediaItem, MediaKind, MediaOrigin } from './MediaItem';
-import { scanDirTask } from './ScanTask';
+import { scanDirTask, ScanResult } from './ScanTask';
 import { extOf, isVideoFile } from '../common/Constants';
 import { YLogger } from '../common/YLogger';
 
@@ -280,8 +280,10 @@ export class MediaScanner {
     let result: MediaItem[] = [];
     try {
       // 递归文件 IO 放 taskpool：大目录扫描不再占 UI 线程（P1-5）
-      const scanned: MediaItem[] = await taskpool.execute(scanDirTask, dirUri) as MediaItem[];
-      result = scanned;
+      // 深度超限计数一并返回，taskpool 路径不再丢失统计（P2-14）
+      const scanned: ScanResult = await taskpool.execute(scanDirTask, dirUri) as ScanResult;
+      result = scanned.items;
+      MediaScanner.lastTruncated = scanned.truncated;
       for (const it of result) {
         it.origin = origin;
       }
@@ -438,5 +440,33 @@ export class MediaScanner {
       return false;
     }
     return await MediaScanner.activate(uri);
+  }
+
+  // 移除索引时真正撤销持久授权（N-P2-1）：先 deactivate 停止当前启用策略，再 revoke 删除策略。
+  // 撤销后重新导入会重新走 persist → activate；如果用户已无临时授权，恢复入口会标记「授权已失效」。
+  static async releasePermission(uri: string): Promise<boolean> {
+    if (!MediaScanner.canGrant()) {
+      return false;
+    }
+    let revoked: boolean = false;
+    const modes: number[] = [0b11, 0b01];
+    for (const mode of modes) {
+      const policy: fileShare.PolicyInfo = { uri: uri, operationMode: mode };
+      try {
+        await fileShare.deactivatePermission([policy]);
+      } catch (err) {
+        // 未激活或只读授权：继续尝试 revoke
+      }
+      try {
+        await fileShare.revokePermission([policy]);
+        revoked = true;
+      } catch (err) {
+        YLogger.warn(TAG + ': revoke failed mode=' + mode + ': ' + (err as Error).message);
+      }
+    }
+    if (revoked) {
+      YLogger.info(TAG + ': permission revoked for ' + MediaScanner.safeUri(uri));
+    }
+    return revoked;
   }
 }

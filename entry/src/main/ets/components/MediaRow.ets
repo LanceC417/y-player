@@ -2,48 +2,7 @@ import { image } from '@kit.ImageKit';
 import { pal } from '../common/Theme';
 import { MediaItem, MediaKind } from '../model/MediaItem';
 import { ThumbnailService, THUMB_WIDTH, THUMB_HEIGHT } from '../service/ThumbnailService';
-
-function fmtSize(bytes: number): string {
-  if (bytes <= 0) {
-    return '';
-  }
-  const mb: number = bytes / 1048576;
-  return mb >= 1024 ? (mb / 1024).toFixed(1) + ' GB' : mb.toFixed(1) + ' MB';
-}
-
-export function fmtDate(ms: number): string {
-  if (ms <= 0) {
-    return '';
-  }
-  const d: Date = new Date(ms);
-  const m: number = d.getMonth() + 1;
-  const day: number = d.getDate();
-  return d.getFullYear() + '/' + (m < 10 ? '0' + m : m) + '/' + (day < 10 ? '0' + day : day);
-}
-
-export function fmtClock(ms: number): string {
-  const total: number = Math.max(0, Math.floor(ms / 1000));
-  const h: number = Math.floor(total / 3600);
-  const m: number = Math.floor((total % 3600) / 60);
-  const s: number = total % 60;
-  const mm: string = (m < 10 ? '0' : '') + m;
-  const ss: string = (s < 10 ? '0' : '') + s;
-  return h > 0 ? h + ':' + mm + ':' + ss : mm + ':' + ss;
-}
-
-export function metaOf(item: MediaItem): string {
-  if (item.kind === MediaKind.Folder) {
-    return fmtDate(item.modifiedTime);
-  }
-  const ext: string = item.ext.length > 0 ? item.ext.toUpperCase() : 'VIDEO';
-  const size: string = fmtSize(item.size);
-  const date: string = fmtDate(item.modifiedTime);
-  let meta: string = size.length > 0 ? ext + ' · ' + size + ' · ' + date : ext + ' · ' + date;
-  if (item.transient === true) {
-    meta += ' · 仅本次';
-  }
-  return meta;
-}
+import { fmtClock, fmtDate, metaOf } from '../common/Format';
 
 // 列表行：封面（视频首帧）+ 名称 + 元信息；
 // 有进度显示「继续 03:21 / 45:00」；多选态左侧换成勾选圈（列表不置灰，完成态只属于播放页选集）。
@@ -66,21 +25,45 @@ export struct MediaRow {
   onLongPress: (item: MediaItem) => void = () => {};
   onFavoriteTap: (item: MediaItem) => void = () => {};
   @State thumb: image.PixelMap | undefined = undefined;
+  // 缩略图引用租约：显示期间不允许 LRU 释放正在显示的 PixelMap（N-P1-3）
+  private refHeld: boolean = false;
+  private alive: boolean = true;
+  private thumbKey: string = '';
 
   aboutToAppear(): void {
     if (this.item.kind === MediaKind.Video) {
+      const key: string = ThumbnailService.keyOf(this.item.uri, THUMB_WIDTH, THUMB_HEIGHT, this.item.modifiedTime);
       const hit: image.PixelMap | undefined = ThumbnailService.cached(
         this.item.uri, this.item.modifiedTime, THUMB_WIDTH, THUMB_HEIGHT);
       if (hit !== undefined) {
         this.thumb = hit;
+        this.thumbKey = key;
+        this.refHeld = true;
         return;
       }
       // 统一按 16:10 解码；显示端用 Contain：保持原比例，竖屏留左右、横屏留上下，不拉伸不裁切
       ThumbnailService.load(this.item.uri, THUMB_WIDTH, THUMB_HEIGHT, this.item.modifiedTime).then((pm: image.PixelMap | null) => {
-        if (pm !== null) {
-          this.thumb = pm;
+        if (pm === null) {
+          return;
         }
+        if (!this.alive) {
+          // 组件已销毁：立即归还 load() 取得的引用
+          ThumbnailService.releaseKey(key);
+          return;
+        }
+        this.thumb = pm;
+        this.thumbKey = key;
+        this.refHeld = true;
       });
+    }
+  }
+
+  aboutToDisappear(): void {
+    this.alive = false;
+    if (this.refHeld) {
+      ThumbnailService.releaseKey(this.thumbKey);
+      this.refHeld = false;
+      this.thumbKey = '';
     }
   }
 

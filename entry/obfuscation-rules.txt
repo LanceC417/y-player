@@ -1,9 +1,9 @@
 # 混淆规则（release 构建启用）
 # ArkGuard 的 -keep 接收的是「文件/目录路径」，不是类名/枚举名。
 # 需要按名字保留时用 -keep-global-name / -keep-property-name（本工程只保留日志与枚举名，便于真机排查）。
+# 只列真实存在的符号：DockTab 已改名 dockTab，MiniWindowState 随 WindowManager 删除（R3-P3-2）。
 -keep-global-name
 YLogger
 SortMode
-DockTab
-MiniWindowState
 MediaKind
+MediaOrigin

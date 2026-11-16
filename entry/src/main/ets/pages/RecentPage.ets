@@ -1,6 +1,6 @@
 import { pal } from '../common/Theme';
 import { MediaItem } from '../model/MediaItem';
-import { LibraryVM } from '../viewmodel/LibraryVM';
+import { LibraryVM, Playlist } from '../viewmodel/LibraryVM';
 import { MediaRow } from '../components/MediaRow';
 import { YLogger } from '../common/YLogger';
 
@@ -45,10 +45,12 @@ export struct RecentPage {
       this.safeToast({ message: '文件已清除，无法播放' });
       return;
     }
+    // 与首页一致的兄弟集播放列表：最近/收藏进入也能上/下集与自动连播（N-P1-1）
+    const playlist: Playlist = LibraryVM.playlistOf(item);
     const params: Record<string, Object> = {
-      'listJson': JSON.stringify([item]),
-      'index': 0,
-      'resume': LibraryVM.progressOf(item.uri)
+      'listJson': JSON.stringify(playlist.items),
+      'index': playlist.index,
+      'resume': LibraryVM.resumeOf(item.uri)
     };
     LibraryVM.recordPlay(item.uri);
     try {

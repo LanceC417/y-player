@@ -6,6 +6,8 @@ export const DEFAULT_DIR_LABEL: string = 'Download/YPlayer';
 export const SPEEDS: number[] = [0.5, 1.0, 1.5, 2.0];
 export const LONG_PRESS_SPEED: number = 2.0;
 export const AUTO_HIDE_MS: number = 5000;
+// 开屏最短展示时间：与 docs/06 §13、docs/07 的开屏顺序说明保持一致（不是 500ms）
+export const SPLASH_MIN_MS: number = 600;
 
 // 三种排序（用户口径）：按名称 / 按类型 / 按时间；后两者隐含「自然排序」作为次序条件。
 // 时间 = 最新一次修改或观看（README/文档已按此口径修正）。

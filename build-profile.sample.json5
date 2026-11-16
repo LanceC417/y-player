@@ -5,15 +5,15 @@
         "name": "default",
         "type": "HarmonyOS",
         "material": {
-          "certpath": "/Users/linksc/.ohos/config/default_Y-Video_GOHu6yAeeUVMr3aJWYXUtVTCwsI_To5E3mEmOW1mbXw=.cer",
-          "keyAlias": "debugKey",
-          "keyPassword": "0000001B8C456063702C92687722461AD810B01A3D0E4803E4C5FAFA4934CCD9DA178DB4E9039BAE2E259A",
-          "profile": "/Users/linksc/.ohos/config/default_Y-Video_GOHu6yAeeUVMr3aJWYXUtVTCwsI_To5E3mEmOW1mbXw=.p7b",
-          "signAlg": "SHA256withECDSA",
-          "storeFile": "/Users/linksc/.ohos/config/default_Y-Video_GOHu6yAeeUVMr3aJWYXUtVTCwsI_To5E3mEmOW1mbXw=.p12",
-          "storePassword": "0000001BAB3C49346200A28B24F420068ECD95C7BE4811838C84DE5F75E4727A5E91ED058FFA42AF4A7D94"
+          "certpath": "__CERT_PATH__",
+          "keyAlias": "__KEY_ALIAS__",
+          "keyPassword": "__KEY_PASSWORD__",
+          "profile": "__PROFILE_PATH__",
+          "signAlg": "__SIGN_ALG__",
+          "storeFile": "__STORE_FILE__",
+          "storePassword": "__STORE_PASSWORD__"
         }
-      }
+      }/* __RELEASE_CONFIG__ */
     ],
     "products": [
       {

@@ -21,7 +21,7 @@ V2.0 计划在用户主动授权后接入自己的 NAS / WebDAV / DLNA，v1 只�
 | 06 | [docs/06-研发-实现说明.md](docs/06-研发-实现说明.md) | **接手必读**：当前代码真实行为 |
 | 07 | [docs/07-研发-踩坑记录.md](docs/07-研发-踩坑记录.md) | 构建、权限、沉浸光感、安全区等踩坑 |
 | 08 | [docs/08-研发-导入方案-讨论稿.md](docs/08-研发-导入方案-讨论稿.md) | 导入方案与只读/移出索引的安全语义 |
-| 09 | [docs/09-审核-代码审核报告.md](docs/09-审核-代码审核报告.md) | **代码审核累计台账**：三轮审核合并、问题总状态索引、修复记录与未完成项 |
+| 09 | [docs/09-审核-代码审核报告.md](docs/09-审核-代码审核报告.md) | **代码审核累计台账**：三轮审核 + 第四轮修复记录、问题总状态索引（83 已修复/收口、3 外部条件） |
 | 10 | [docs/10-用户-使用说明手册.md](docs/10-用户-使用说明手册.md) | 用户手册 |
 | 11 | [docs/11-研发-SMB-WebDAV技术Spike计划.md](docs/11-研发-SMB-WebDAV技术Spike计划.md) | SMB/WebDAV 技术验证计划 |
 | 12 | （已并入 09 审核台账，编号退役不复用） | 第二轮增量审核原文见 09「第二轮」章节 |
@@ -43,15 +43,16 @@ V2.0 计划在用户主动授权后接入自己的 NAS / WebDAV / DLNA，v1 只�
 | 系统清单格式播放 | ✅ | mp4 / m4v / mkv / ts / flv → `AVPlayer` + XComponent |
 | MOV / AVI | ❌ v1 不内置 | 明确错误页 + 「用系统播放器打开」兜底；自研内核列入 V2.0 FR-P-14（独立仓库，见 docs/18） |
 | 默认片库 / 递归扫描 | ✅ | DOWNLOAD 模式零点击取目录；taskpool 后台扫描；目录树按 `parentUri` 组装 |
-| 系统选择器导入（文件+文件夹） | ✅ | `DocumentSelectMode.MIXED`；`FILE_ACCESS_PERSIST` 持久授权 |
-| 系统分享导入 | ✅ | `ohos.want.action.sendData` + `systemShare.getSharedData`（旧 `want.uri` 兼容） |
+| 系统选择器导入（文件+文件夹） | ✅ | FILE/FOLDER 双入口（不再用 MIXED）；`FILE_ACCESS_PERSIST` 持久授权 |
+| 系统分享 / 打开方式 | ✅ | `sendData` + `systemShare.getSharedData`（旧 `want.uri` 兼容）；`viewData` 使文件管理器可直接打开 |
 | 应用接续（D7） | ⚠️ 单机可验证 | `continuable` + `onContinue` 携带 `continueUri/continuePos`；对端按文件名回退匹配；**双设备真机未验证** |
-| 进度 / 收藏 / 最近 | ✅ | `Prefs` 显式落盘；删除目录按前缀清理后代 |
+| 进度 / 收藏 / 最近 | ✅ | 唯一持久化通道 `Prefs`；高频状态合并 2s 落盘；`recentMap` 上限 200；删除目录按前缀清理后代 |
+| 删除 / 移出索引 | ✅ | 工作目录（含子目录）真删；外部导入只移出 + 撤销授权，保留收藏/进度；设置页「已移除的条目」可恢复 |
 | 音量 | ✅ | 系统音量（设备按键 / 播控中心）。按用户反馈移除了应用内「应用音量」滑杆，不再自绘音量 UI |
-| AVSession 播控 | ✅ | 命令监听（play/pause/stop/seek/setSpeed/next/prev）+ 完整 `AVPlaybackState` + `setLaunchAbility` |
-| 画中画 PiP | ✅ 代码就绪 | `PiPWindow` 自动小窗 + 控件事件；设备不支持时如实提示；**模拟器未验证** |
-| 双音量 / 倍速 / 长按 2x / 选集 / 自动连播 | ✅ | — |
-| 缩略图 | ✅ | LazyForEach + 并发闸门(3) + LRU(180 张/32MB) + 沙箱落盘缓存 |
+| AVSession 播控 | ✅ | 命令监听（play/pause/stop/seek/setSpeed/next/prev）+ `AVPlaybackState`（含 duration）+ 封面 + `setLaunchAbility` |
+| 画中画 PiP | ✅ 代码就绪 | `PiPWindow` 自动小窗 + 控件事件；`pipStarted` 兜底；设备不支持时如实提示；**真机未验证** |
+| 倍速 / 长按 2x / 选集 / 自动连播 | ✅ | 最近/收藏进入也按兄弟集连播；选集切集续播，已看完从头 |
+| 缩略图 | ✅ | LazyForEach + 并发闸门(3) + LRU(180 张/32MB，显示引用计数) + 磁盘缓存 600 张/256MB + 自适应抽帧 |
 | 隐私合规 | ✅ | 同意前不挂载 Tab、不扫描、不建目录、不处理分享/接续；政策版本 1.1 会触发重新确认 |
 | 多端 | ⚠️ | phone / tablet / 2in1；**tv 已从 deviceTypes 移除**（HdsTabs 在 tv 不可用，无焦点导航） |
 
@@ -65,19 +66,20 @@ V2.0 计划在用户主动授权后接入自己的 NAS / WebDAV / DLNA，v1 只�
 ## 技术栈与结构
 
 - ArkTS + ArkUI（Stage 模型），API 26。
-- 状态入口：`AppStorage`（UI 响应）+ `PersistentStorage`（少量偏好缓存）+ `Prefs`（关键状态显式落盘）。
+- 状态入口：`AppStorage`（UI 响应）+ `Prefs`（唯一跨进程持久化；进度/片长等高频状态 2s 合并落盘）。`library` 只存内存，由扫描重建。
 - 分层：
 
 ```
 entry/src/main/ets/
 ├── entryability/EntryAbility.ets     # 生命周期、全屏/安全区、启动编排（AppSession.ready）
-├── common/                           # Constants / Theme / Breakpoint / Glass / Legal / YLogger
-├── model/                            # MediaItem / Sort / MediaScanner / ScanTask(taskpool)
+├── common/                           # Constants / Format / Theme / Breakpoint / Glass / Legal / YLogger
+├── model/                            # MediaItem / Sort / MediaScanner / ScanTask(taskpool) / MediaDataSource
 ├── service/                          # PlayerController / DemuxPlayer / ImportManager / FileOps
 │                                     # Prefs / ThumbnailService / AppSession
-├── viewmodel/LibraryVM.ets           # 片库/收藏/最近/进度/音量 + rescan 合并
+├── viewmodel/LibraryVM.ets           # 片库/收藏/最近/进度 + rescan 合并 + byUri/byParent 索引
 ├── components/                       # MediaRow / MediaGrid / SelectionDock / EpisodePanel
 │                                     # PrivacyGate / PrivacyPolicyPanel / SplashOverlay / ImmersiveButton
+│                                     # RemovedItemsPanel（已移除条目恢复）
 └── pages/                            # Index（外壳）/ HomePage / PlayerPage / Favorites / Recent / Settings
 ```
 
@@ -103,15 +105,23 @@ HVIGOR=/Applications/DevEco-Studio.app/Contents/tools/hvigor/bin/hvigorw.js
 hdc install -r entry/build/default/outputs/default/entry-default-signed.hap
 ```
 
-### 签名说明
+### 测试
 
-- 当前 `build-profile.json5` 内是**本机 DevEco 自动签名（debugKey）**，口令为加密材料，仅用于本地调试。
-- 上架/分发前必须补 release 证书与 profile，并把口令移出仓库（CI secret）。**release 签名目前未配置**。
-- `entry/obfuscation-rules.txt` 已改为 ArkGuard 正确的 `-keep-global-name` 语法。
+```bash
+node scripts/run-pure-tests.mjs   # 22 条纯逻辑断言：排序/时间格式/后缀/Dock 让位
+```
+
+### 签名说明（2026-11-15 起）
+
+- 仓库不再跟踪 `build-profile.json5`；本机配置由 `signing.local.json`（gitignore）+ `scripts/setup-signing.mjs` 生成。
+- 首次配置看 [signing/README.md](signing/README.md)；模板是 `build-profile.sample.json5`。
+- 上架前在 `signing.local.json` 增加 `release` 段并把 `productSigning` 改成 `release`；release 证书/Profile 需 AGC 申请。
+- 旧提交中的本机 debug 加密口令仍在 git 历史（P1-13 残留）；不要继续往可提交文件写新口令。
+- `entry/obfuscation-rules.txt` 已改为 ArkGuard 正确的 `-keep-global-name` 语法，只保留真实符号。
 
 ---
 
-## 2026-11-13 审核修复结果（摘要）
+## 2026-11-13 审核修复结果（历史摘要）
 
 完整对照见 [docs/09](docs/09-审核-代码审核报告.md) 的「第一轮 · 修复记录」章节。
 
@@ -141,17 +151,30 @@ hdc install -r entry/build/default/outputs/default/entry-default-signed.hap
 
 - **导入**：父目录优先，同一份内容只保留一份；导入后立即落盘；rescan 会清理历史「父目录 + 子目录 + 同文件 externals」重复状态。
 - **历史/收藏**：记录保留，点击前校验可达性与文件访问；已清除提示「文件已清除，无法播放」。
-- **缩略图**：16:10 框 + `Contain`，竖屏不拉伸；抽帧只传宽度，缓存 key 升 v2。
+- **缩略图**：16:10 框 + `Contain`，竖屏不拉伸；抽帧只传宽度；缓存 key 升 v3（本轮再加入显示引用计数、磁盘上限与自适应抽帧）。
 - **首页顶部**：仅根目录启用原生 `GRADUAL_BLUR`，静止清晰、上滑渐模糊；不加分割线。
 - **目录底栏**：外壳层三个独立悬浮控件 + 原生背景模糊/渐变高光；不再使用 HdsActionBar（试接闪退已回退）。
 - **播放页**：错误页左上角返回可点；PiP 仅播放中自动小窗，退出不再留空窗。
 - **清理**：移除 `MediaRow.finished`、`ThumbnailService.releaseAll` 等死代码。
 
+## 2026-11-15 审核修复轮（摘要）
+
+完整逐项见 [docs/09](docs/09-审核-代码审核报告.md)「第四轮 · 修复记录」。
+
+- **连播/续播**：`LibraryVM.playlistOf` 统一入口；最近/收藏进入可上/下集；选集切集续播，已看完从头。
+- **删除语义**：工作目录（含子目录）真删；外部导入只移出索引 + 撤销授权，保留收藏/进度；设置页「已移除的条目」可恢复。
+- **隐藏过滤**：首页/收藏/最近/rescan 全链路过滤 `hiddenUris`（含目录前缀），重扫不复活。
+- **播放器**：切到不支持格式先释放旧播放器；错误暂停/释放；AVSession duration/封面；切集重置片长/保存节流；播完清 continue；Open-with 带读授权。
+- **PiP**：`pipStarted` STARTED 跟踪 + 退后台 900ms 兜底；180ms 定时器保存/清理；回前台取消。
+- **性能/持久化**：移除 PersistentStorage；library 不持久化；小状态 2s 合并落盘；recentMap 上限 200；byUri/byParent 索引；导入不再双扫；缩略图引用计数 + 磁盘上限 + 自适应抽帧；选集 LazyForEach。
+- **导入/分享**：FILE/FOLDER 双入口；分享 rescan(true)；连续分享数组队列；viewData 打开方式。
+- **工程化**：22 条纯逻辑单测通过；签名配置外置（`scripts/setup-signing.mjs`）；混淆/字符串/注释漂移清理。
+
 ### 剩余 / 未验证
 
-1. **真机双设备接续**、**真实系统分享面板**、**PiP 自动小窗**、**子目录返回键** 未在模拟器覆盖（模拟器无可用子目录/第二设备；代码路径已实现）。
-2. **P1-13 工程化**：git 已初始化，lint 已扩展；**单元测试仍为 0**，签名口令仍在 `build-profile.json5`。
-3. **P1-14 release 签名**未配置。
-4. **弃用 API**：`router` / `getContext` / `animateTo` 仍有编译告警，迁移到 `Navigation/NavPathStack` 未做（返回键已用深度信号修复，不依赖迁移）。
+1. **真机**：双设备接续、真实系统分享面板、PiP 自动小窗、2in1 降级、缩略图快速滚动、连续 3 次分享未覆盖（当前 `hdc list targets` 无设备）。
+2. **P1-13**：旧提交中的本机 debug 加密口令仍在 git 历史；上架前用独立 release 证书，视需要重写历史。
+3. **P1-14**：release 证书/Profile 需从 AGC 申请；`signing.local.json` 增加 release 段即可生成配置。
+4. **hypium/设备侧测试**仍未建立；当前只有 Node 纯逻辑测试。
 5. tv 从 `deviceTypes` 移除；2in1 上 PiP/强制横屏入口已隐藏或给出说明。
-6. 扫描的「超过 8 层」计数在 taskpool 路径下不再上报（回退路径仍上报）。
+6. 扫描的「超过 8 层」计数已由 `ScanResult.truncated` 在 taskpool 路径返回。

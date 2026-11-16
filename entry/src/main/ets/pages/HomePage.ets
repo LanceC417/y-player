@@ -23,7 +23,7 @@ import { GLASS_PILL, glassAvailable } from '../common/Glass';
 import { gridCols, isWide } from '../common/Breakpoint';
 import { MediaItem, MediaKind, MediaOrigin } from '../model/MediaItem';
 import { MediaScanner } from '../model/MediaScanner';
-import { LibraryVM } from '../viewmodel/LibraryVM';
+import { LibraryVM, Playlist } from '../viewmodel/LibraryVM';
 import { ImportManager } from '../service/ImportManager';
 import { AppSession } from '../service/AppSession';
 import { YLogger } from '../common/YLogger';
@@ -31,44 +31,11 @@ import { Prefs } from '../service/Prefs';
 import { FileOps, DeleteResult } from '../service/FileOps';
 import { MediaRow } from '../components/MediaRow';
 import { MediaGrid } from '../components/MediaGrid';
+import { MediaDataSource } from '../model/MediaDataSource';
 
 interface ToastSpec {
   message: string;
   duration?: number;
-}
-
-// LazyForEach 数据源：只渲染视口附近条目，避免 300-500 个视频一次性建缩略图（P0-6）。
-class MediaDataSource implements IDataSource {
-  private items: MediaItem[] = [];
-  private listeners: DataChangeListener[] = [];
-
-  totalCount(): number {
-    return this.items.length;
-  }
-
-  getData(index: number): MediaItem {
-    return this.items[index];
-  }
-
-  registerDataChangeListener(listener: DataChangeListener): void {
-    if (this.listeners.indexOf(listener) < 0) {
-      this.listeners.push(listener);
-    }
-  }
-
-  unregisterDataChangeListener(listener: DataChangeListener): void {
-    const i: number = this.listeners.indexOf(listener);
-    if (i >= 0) {
-      this.listeners.splice(i, 1);
-    }
-  }
-
-  update(items: MediaItem[]): void {
-    this.items = items;
-    for (const l of this.listeners) {
-      l.onDataReloaded();
-    }
-  }
 }
 
 // 首页 = 片库。
@@ -88,8 +55,8 @@ export struct HomePage {
   @StorageLink('refreshTick') @Watch('onTick') refreshTick: number = 0;
   // 多选态与选中数量对外暴露给外壳（Index 用它在底部换成「收藏 / 删除」胶囊）
   @StorageLink('homeSelecting') @Watch('onSelectingFlag') selecting: boolean = false;
-  // 是否在子目录：外壳据此隐藏底部 Dock，页面自己渲染「多选 / 排序 / 显示」浮条
-  @StorageLink('homeInFolder') inFolder: boolean = false;
+  // 是否在子目录：页面内部状态；外壳只消费 homeDirDepth，不再维护第二份全局布尔（P2-15）
+  @State inFolder: boolean = false;
   @StorageLink('homeBackTick') @Watch('onBackTick') backTick: number = 0;
   @StorageLink('foregroundTick') @Watch('onForegroundTick') foregroundTick: number = 0;
   @StorageLink('continueTick') @Watch('onContinueTick') continueTick: number = 0;
@@ -166,6 +133,10 @@ export struct HomePage {
     if (raw.length === 0) {
       return;
     }
+    // 冷启动时继续请求可能早于首次扫描完成：保留请求，scanOnce 结束后再消费
+    if (this.scanning) {
+      return;
+    }
     AppStorage.setOrCreate('continueRequest', '');
     let uri: string = '';
     let pos: number = 0;
@@ -226,6 +197,10 @@ export struct HomePage {
     if (truncated > 0) {
       this.safeToast({ message: '有 ' + truncated + ' 个目录超过 8 层，已跳过' });
     }
+    // 首次扫描完成后补消费冷启动期间到达的接续请求
+    if ((AppStorage.get<string>('continueRequest') ?? '').length > 0) {
+      this.consumeContinue();
+    }
   }
 
   private currentDir(): string {
@@ -264,7 +239,11 @@ export struct HomePage {
 
   private allSelected(): boolean {
     const visible: MediaItem[] = this.displayItems();
-    return visible.length > 0 && this.selected.length >= visible.length;
+    if (visible.length === 0) {
+      return false;
+    }
+    // 必须逐个判断「可见项是否都被选中」：选中集里可能还有被搜索过滤掉的项（R3-P3-5）
+    return visible.every((it: MediaItem) => this.selected.includes(it.uri));
   }
 
   private isSelected(uri: string): boolean {
@@ -297,7 +276,7 @@ export struct HomePage {
       this.crumbs.push(item.name);
       this.refresh();
     } else {
-      this.openPlayer(item, LibraryVM.progressOf(item.uri));
+      this.openPlayer(item, LibraryVM.resumeOf(item.uri));
     }
   }
 
@@ -339,7 +318,8 @@ export struct HomePage {
   }
 
   openPlayer(item: MediaItem, resume: number): void {
-    const videos: MediaItem[] = this.items.filter((it: MediaItem) => it.kind === MediaKind.Video);
+    // 搜索态：连播列表只取当前可见结果，与「只看搜索结果」的直觉一致（N-P2-14）
+    const videos: MediaItem[] = this.displayItems().filter((it: MediaItem) => it.kind === MediaKind.Video);
     let index: number = videos.findIndex((v: MediaItem) => v.uri === item.uri);
     if (index < 0) {
       videos.unshift(item);
@@ -348,16 +328,10 @@ export struct HomePage {
     this.pushPlayer(videos, index, item, resume);
   }
 
-  // 从「最近 / 收藏 / 接续」进入时，播放列表用片源所在文件夹的兄弟项
+  // 从「最近 / 收藏 / 接续」进入时，播放列表用片源所在文件夹的兄弟项（N-P1-1）
   private openAnywhere(item: MediaItem, resume: number): void {
-    const videos: MediaItem[] = LibraryVM.childrenOf(item.parentUri)
-      .filter((it: MediaItem) => it.kind === MediaKind.Video);
-    let index: number = videos.findIndex((v: MediaItem) => v.uri === item.uri);
-    if (index < 0) {
-      videos.unshift(item);
-      index = 0;
-    }
-    this.pushPlayer(videos, index, item, resume);
+    const playlist: Playlist = LibraryVM.playlistOf(item);
+    this.pushPlayer(playlist.items, playlist.index, item, resume);
   }
 
   private pushPlayer(videos: MediaItem[], index: number, item: MediaItem, resume: number): void {
@@ -373,30 +347,37 @@ export struct HomePage {
 
   async doImport(mode: string = 'files'): Promise<void> {
     try {
-      const n: number = mode === 'folders'
+      const picked: number = mode === 'folders'
         ? await ImportManager.pickFolder()
         : await ImportManager.pickFiles();
+      const folder: string = mode === 'folders' ? ImportManager.lastFolder : '';
       const skipped: number = ImportManager.skipped;
       const sessionOnly: number = ImportManager.lastSessionOnly;
+      // 无论本次是否扫到视频都要强制重扫：重新导入同一目录时 picked 可能为 0，
+      // 且可能已有扫描在跑；不强刷的话旧条目会一直停在 unavailable。
+      // 文件夹不在导入时预扫描计数，这里复用 rescan 结果统计视频数（N-P2-5）。
+      await LibraryVM.rescan(true);
+      this.refresh();
+      let count: number = picked;
+      if (mode === 'folders' && folder.length > 0) {
+        count = LibraryVM.library().filter((it: MediaItem) =>
+          it.kind === MediaKind.Video && it.uri.startsWith(folder + '/')).length;
+      }
       let msg: string = '';
       if (mode === 'folders') {
-        msg = n > 0 ? '已导入文件夹，共 ' + n + ' 个视频' : '所选文件夹内没有视频';
-      } else if (n > 0) {
-        msg = '已导入 ' + n + ' 个视频';
+        msg = count > 0 ? '已导入文件夹，共 ' + count + ' 个视频' : '所选文件夹内没有视频';
+      } else if (count > 0) {
+        msg = '已导入 ' + count + ' 个视频';
       } else {
         msg = skipped > 0 ? '未导入：所选是应用工作目录或非视频文件' : '未选择视频文件';
       }
-      if (n > 0 && skipped > 0) {
+      if (count > 0 && skipped > 0) {
         msg += '，跳过 ' + skipped + ' 项';
       }
       if (sessionOnly > 0) {
         msg += '；' + sessionOnly + ' 项仅本次可用（未获得长期授权）';
       }
       this.safeToast({ message: msg, duration: 2600 });
-      // 无论本次是否扫到视频都要强制重扫：重新导入同一目录时 n 可能为 0，
-      // 且可能已有扫描在跑；不强刷的话旧条目会一直停在 unavailable。
-      await LibraryVM.rescan(true);
-      this.refresh();
       const err: string = AppStorage.get<string>('scanError') ?? '';
       if (this.items.length === 0 && err.length > 0) {
         this.safeToast({ message: '扫描失败：' + err });
@@ -483,7 +464,9 @@ export struct HomePage {
   }
 
   private selectedItems(): MediaItem[] {
-    return this.items.filter((it: MediaItem) => this.selected.includes(it.uri));
+    // 搜索态只对当前可见项执行收藏/删除，避免误操作被过滤掉的条目（R3-P3-5）
+    const visible: MediaItem[] = this.displayItems();
+    return visible.filter((it: MediaItem) => this.selected.includes(it.uri));
   }
 
   doFavorite(): void {
@@ -509,19 +492,45 @@ export struct HomePage {
     return text;
   }
 
+  private isExternalItem(it: MediaItem): boolean {
+    return it.origin === MediaOrigin.External || FileOps.isExternalUri(it.uri);
+  }
+
   confirmDelete(): void {
     const targets: MediaItem[] = this.selectedItems();
     const count: number = targets.length;
     if (count === 0) {
       return;
     }
-    const hasExternal: boolean = targets.some((it: MediaItem) =>
-      it.origin === MediaOrigin.External || FileOps.isExternalUri(it.uri));
-    if (this.inFolder || hasExternal) {
-      // 目录内 / 外部导入：只移除索引里的软连接，不删磁盘文件（避免误删片源）
+    // 按条目来源分流（R3-P2-2）：工作目录文件（含子目录内）真实删除；外部导入只移出索引。
+    // 不再因为「在子目录里」就把工作目录文件也降级成软删除。
+    const external: MediaItem[] = targets.filter((it: MediaItem) => this.isExternalItem(it));
+    const local: MediaItem[] = targets.filter((it: MediaItem) => !this.isExternalItem(it));
+    if (external.length === 0) {
+      this.getUIContext().showAlertDialog({
+        title: '删除所选项目',
+        message: '将永久删除 ' + count + ' 项（文件夹会连同内部内容一起删除），删除后无法恢复。\n' +
+          '包含：' + this.describeTargets(targets),
+        autoCancel: true,
+        primaryButton: {
+          value: '取消',
+          action: () => {}
+        },
+        secondaryButton: {
+          value: '删除',
+          fontColor: '#E84026',
+          action: () => {
+            this.doDelete();
+          }
+        }
+      });
+      return;
+    }
+    if (local.length === 0) {
       this.getUIContext().showAlertDialog({
         title: '从列表移除',
-        message: '仅把所选 ' + count + ' 项移出索引，不会删除磁盘上的文件。\n' +
+        message: '仅把所选 ' + count + ' 项移出索引并撤销长期授权，不会删除磁盘上的文件；' +
+          '收藏与观看进度会保留，可稍后在设置页「已移除的条目」恢复。\n' +
           '包含：' + this.describeTargets(targets),
         autoCancel: true,
         primaryButton: {
@@ -532,15 +541,18 @@ export struct HomePage {
           value: '移除',
           fontColor: '#E84026',
           action: () => {
-            this.doSoftDelete();
+            this.doDelete();
           }
         }
       });
       return;
     }
+    // 混合选择：工作目录条目真删，外部条目移出索引（FileOps 按来源自动分流）
     this.getUIContext().showAlertDialog({
-      title: '删除所选项目',
-      message: '将永久删除 ' + count + ' 项（文件夹会连同内部内容一起删除），删除后无法恢复。\n' +
+      title: '删除 / 移除所选项目',
+      message: '所选 ' + count + ' 项中：\n' +
+        '· ' + local.length + ' 项（工作目录）将从磁盘永久删除；\n' +
+        '· ' + external.length + ' 项（外部导入）仅移出列表，原文件保留。\n' +
         '包含：' + this.describeTargets(targets),
       autoCancel: true,
       primaryButton: {
@@ -548,7 +560,7 @@ export struct HomePage {
         action: () => {}
       },
       secondaryButton: {
-        value: '删除',
+        value: '继续',
         fontColor: '#E84026',
         action: () => {
           this.doDelete();
@@ -557,49 +569,29 @@ export struct HomePage {
     });
   }
 
-  doSoftDelete(): void {
-    const targets: MediaItem[] = this.selectedItems();
-    if (targets.length === 0) {
-      return;
-    }
-    LibraryVM.hideUris(targets.map((it: MediaItem) => it.uri));
-    const count: number = targets.length;
-    this.exitSelect();
-    this.refresh();
-    this.safeToast({ message: '已从列表移除 ' + count + ' 项（文件仍在磁盘上）' });
-  }
-
   async doDelete(): Promise<void> {
     const targets: MediaItem[] = this.selectedItems();
     if (targets.length === 0) {
       return;
     }
     const res: DeleteResult = await FileOps.deleteItems(targets);
-    // 无写入权限（例如重装后授权失效的旧目录）：不要只报失败，自动回退为「移出列表」，保证能清理掉失效条目
-    if (res.failedUris.length > 0) {
-      LibraryVM.hideUris(res.failedUris);
-    }
     this.exitSelect();
     this.refresh();
     let msg: string = '';
     if (res.ok > 0) {
       msg = '已删除 ' + res.ok + ' 项';
-    } else if (res.blocked > 0) {
-      msg = '已跳过：应用工作目录受保护，不能删除';
-    } else {
-      msg = '删除失败（' + res.fail + ' 项无写入权限）';
     }
     if (res.soft > 0) {
       msg = (msg.length > 0 ? msg + '；' : '') + res.soft + ' 项为外部导入，已移出列表（原文件保留）';
     }
-    if (res.ok > 0 && res.fail > 0) {
-      msg += '，' + res.fail + ' 项无写入权限已移出列表';
+    if (res.fail > 0) {
+      msg = (msg.length > 0 ? msg + '；' : '') + res.fail + ' 项删除失败（无写入权限）';
     }
-    if (res.ok === 0 && res.fail > 0) {
-      msg = '无法删除磁盘文件，已把 ' + res.fail + ' 项移出列表';
+    if (res.blocked > 0) {
+      msg = (msg.length > 0 ? msg + '；' : '') + res.blocked + ' 项受保护未删除';
     }
-    if (res.blocked > 0 && res.ok > 0) {
-      msg += '，' + res.blocked + ' 项受保护未删除';
+    if (msg.length === 0) {
+      msg = '没有可处理的条目';
     }
     this.safeToast({ message: msg });
   }
@@ -730,7 +722,7 @@ export struct HomePage {
       this.glassTextButton(this.allSelected() ? '取消全选' : '全选', () => this.toggleSelectAll())
 
       if (this.inFolder) {
-        // 目录内多选：右上角删除（仅从索引移除软连接，不动磁盘文件）
+        // 目录内多选：按来源分流（工作目录真删 / 外部导入移出索引，R3-P2-2）
         Stack() {
           SymbolGlyph($r('sys.symbol.trash_fill'))
             .fontSize(17)
@@ -743,7 +735,7 @@ export struct HomePage {
         .backgroundColor(this.pillFallback())
         .systemMaterial(GLASS_PILL)
         .onClick(() => this.confirmDelete())
-        .accessibilityText('从列表移除')
+        .accessibilityText('删除或移除')
       }
     }
     .width('100%')
@@ -957,7 +949,7 @@ export struct HomePage {
       return '没有匹配的内容';
     }
     if (this.inFolder) {
-      return '目录为空，或访问授权已失效（可重新导入该文件夹）';
+      return '目录为空，或访问授权已失效（可重新导入该文件夹；已移除的条目可在设置页恢复）';
     }
     return '当前没有内容';
   }

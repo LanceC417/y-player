@@ -9,18 +9,21 @@ import { YLogger } from '../common/YLogger';
 const TAG: string = 'ImportManager';
 
 // D1：三条导入入口统一进同一条索引管线（原位播放、不复制）。
-// 选择器使用 DocumentSelectMode.MIXED —— 文件和文件夹可以同时选。
+// 系统选择器拆成两个入口：FILE（多选视频）与 FOLDER（一次一个目录）。
 // 选中的文件夹会持久化授权、登记到 importFolders，并在每次 rescan 时递归展开其内容。
 export class ImportManager {
   // 本次导入被跳过的数量（工作目录 / 非视频），用于给用户明确反馈
   static skipped: number = 0;
   // 本次导入中持久授权失败的项数：这些条目只能本次可用（P0-1 不再静默）
   static lastSessionOnly: number = 0;
+  // 本次导入的文件夹 URI（文件夹不再在导入时预扫描计数，改为复用随后 rescan 的结果，N-P2-5）
+  static lastFolder: string = '';
 
   // 只选文件（可多选）。文件夹走 pickFolder()：
-  // MIXED 模式下系统选择器没有单个文件夹的勾选态，只能「全选/不选」，用户无法只导入某一个目录。
+  // 两者拆开是因为 MIXED 模式下系统选择器没有单个文件夹的勾选态，用户无法只导入某一个目录。
   static async pickFiles(): Promise<number> {
     ImportManager.skipped = 0;
+    ImportManager.lastFolder = '';
     const docPicker = new picker.DocumentViewPicker();
     const opts = new picker.DocumentSelectOptions();
     opts.maxSelectNumber = 100;
@@ -34,6 +37,7 @@ export class ImportManager {
   // 单独选一个文件夹：FOLDER 模式下系统选择器会显示单选态（每次最多 1 个目录）。
   static async pickFolder(): Promise<number> {
     ImportManager.skipped = 0;
+    ImportManager.lastFolder = '';
     if (!canIUse('SystemCapability.FileManagement.UserFileService.FolderSelection')) {
       throw new Error('当前设备不支持文件夹选择');
     }
@@ -53,10 +57,11 @@ export class ImportManager {
     return uri === work || work.startsWith(uri + '/') || uri.startsWith(work + '/');
   }
 
-  // 统一入口：目录 → 持久化 + 登记 + 递归展开；文件 → 持久化 + 并入外部索引。
-  // 返回值 = 这次新并入索引的视频数量（文件夹按展开后的视频数计）。
+  // 统一入口：目录 → 持久化 + 登记（展开交给随后的 rescan）；文件 → 持久化 + 并入外部索引。
+  // 返回值 = 这次新并入索引的视频数量；文件夹不计入，调用方从 rescan 结果统计（N-P2-5）。
   static async addExternals(uris: Array<string>): Promise<number> {
     ImportManager.lastSessionOnly = 0;
+    ImportManager.lastFolder = '';
     let added: number = 0;
     // 复制后再 push：直接改原数组再 setOrCreate 同一引用不会触发持久化
     const externals: string[] = (AppStorage.get<string[]>('externals') ?? []).slice();
@@ -111,17 +116,10 @@ export class ImportManager {
         if (!coveredByParent && !importFolders.includes(uri)) {
           importFolders.push(uri);
         }
-        try {
-          const sub: MediaItem[] = await MediaScanner.scan(uri);
-          const videoUris: string[] = sub.filter((it: MediaItem) => it.kind === MediaKind.Video).map((it: MediaItem) => it.uri);
-          // 重新导入目录时，目录自身和所有子项（含子目录）都要取消隐藏：
-          // 外部目录的「删除」是移出索引（写入 hiddenUris），只恢复子视频不恢复子目录，
-          // 会导致「重新导入成功但里面的文件夹仍然看不到」。
-          LibraryVM.unhideUris([uri].concat(sub.map((it: MediaItem) => it.uri)));
-          added += videoUris.length;
-        } catch (err) {
-          YLogger.warn(TAG + ': scan imported folder failed: ' + (err as Error).message);
-        }
+        ImportManager.lastFolder = uri;
+        // 重新导入目录时，目录自身及其所有后代都取消隐藏。
+        // 按前缀清理，不再先扫一遍统计视频数：完整展开交给调用方的 rescan(true)，避免双倍 IO（N-P2-5）。
+        LibraryVM.unhideUnder([uri]);
         continue;
       }
       const item: MediaItem | null = MediaScanner.itemFromUri(uri);
@@ -149,9 +147,10 @@ export class ImportManager {
         }
         YLogger.warn(TAG + ': persist failed for ' + MediaScanner.safeUri(uri) + ', session-only access');
       }
+      // 重新导入同一个文件时，即使它已在 externals 里也要解除软删除隐藏（N-P1-4）
+      LibraryVM.unhideUris([uri]);
       if (!externals.includes(uri)) {
         externals.push(uri);
-        LibraryVM.unhideUris([uri]);
         added++;
       }
     }
@@ -175,9 +174,17 @@ export class ImportManager {
     if (uris.length === 0) {
       return 0;
     }
-    const added: number = await ImportManager.addExternals(uris);
-    await LibraryVM.rescan();
+    let added: number = await ImportManager.addExternals(uris);
+    // 必须 force：分享时可能已有在途扫描，否则 await 到的是导入前的旧结果（N-P2-6）
+    await LibraryVM.rescan(true);
     AppStorage.setOrCreate('refreshTick', (AppStorage.get<number>('refreshTick') ?? 0) + 1);
+    // 文件夹导入不再预扫描计数，rescan 完成后按已入库条目统计（N-P2-5）
+    if (ImportManager.lastFolder.length > 0) {
+      const prefix: string = ImportManager.lastFolder;
+      const folderCount: number = LibraryVM.library().filter((it: MediaItem) =>
+        it.kind === MediaKind.Video && it.uri.startsWith(prefix + '/')).length;
+      added += folderCount;
+    }
     return added;
   }
 
