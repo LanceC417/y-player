@@ -161,6 +161,8 @@ export class ImportManager {
     LibraryVM.persistKey('externals');
     LibraryVM.persistKey('importFolders');
     LibraryVM.persistKey('sessionOnlyUris');
+    // 解除隐藏也必须先落盘，否则重导入后杀进程，条目仍会处于 hiddenUris 状态
+    await LibraryVM.flushHidden();
     YLogger.info(TAG + ': imported ' + added + ' items, session-only=' + ImportManager.lastSessionOnly);
     return added;
   }

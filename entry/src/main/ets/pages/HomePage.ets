@@ -44,7 +44,7 @@ interface ToastSpec {
 // 全部控件在标题栏内 → 符合官方「沉浸光感生效范围」，可以挂 ImmersiveMaterial；
 // 内容从标题栏下方开始，滚动时从胶囊底下穿过（真实折射，不是手写半透明层）。
 //
-// 多选：标题行左侧 X 取消、中间「已选择 N 项」、右侧全选；底部 Dock 由外壳换成「收藏 / 删除」。
+// 多选：标题行左侧 X 取消、中间「已选择 N 项」、右侧全选；底部 Dock 由外壳换成「收藏 / 移除」。
 // 目录内：页面自己渲染底部浮条；系统返回键由 Index.onBackPress 转成 homeBackTick（P0-3）。
 @Component
 export struct HomePage {
@@ -53,7 +53,7 @@ export struct HomePage {
   @StorageLink('viewMode') viewMode: string = 'list';
   @StorageLink('sortMode') sortMode: string = 'name';
   @StorageLink('refreshTick') @Watch('onTick') refreshTick: number = 0;
-  // 多选态与选中数量对外暴露给外壳（Index 用它在底部换成「收藏 / 删除」胶囊）
+  // 多选态与选中数量对外暴露给外壳（Index 用它在底部换成「收藏 / 移除」胶囊）
   @StorageLink('homeSelecting') @Watch('onSelectingFlag') selecting: boolean = false;
   // 是否在子目录：页面内部状态；外壳只消费 homeDirDepth，不再维护第二份全局布尔（P2-15）
   @State inFolder: boolean = false;
@@ -87,7 +87,7 @@ export struct HomePage {
 
   aboutToAppear(): void {
     AppStorage.setOrCreate('sortMode', normalizeSort(this.sortMode));
-    // 组件重建（切 Tab 回来）时，多选态必须复位，否则底部胶囊会停在「收藏 / 删除」
+    // 组件重建（切 Tab 回来）时，多选态必须复位，否则底部胶囊会停在「收藏 / 移除」
     this.selecting = false;
     this.selected = [];
     this.syncSelection();
@@ -446,7 +446,7 @@ export struct HomePage {
     this.syncSelection();
   }
 
-  // 外壳底部胶囊（目录多选 / 收藏 / 删除）通过 AppStorage 发号施令
+  // 外壳底部胶囊（目录多选 / 收藏 / 移除）通过 AppStorage 发号施令
   onActionTick(): void {
     const act: string = AppStorage.get<string>('homeAction') ?? '';
     if (act === 'select') {
@@ -458,13 +458,13 @@ export struct HomePage {
     }
     if (act === 'favorite') {
       this.doFavorite();
-    } else if (act === 'delete') {
-      this.confirmDelete();
+    } else if (act === 'remove' || act === 'delete') {
+      this.confirmRemove();
     }
   }
 
   private selectedItems(): MediaItem[] {
-    // 搜索态只对当前可见项执行收藏/删除，避免误操作被过滤掉的条目（R3-P3-5）
+    // 搜索态只对当前可见项执行收藏/移出，避免误操作被过滤掉的条目（R3-P3-5）
     const visible: MediaItem[] = this.displayItems();
     return visible.filter((it: MediaItem) => this.selected.includes(it.uri));
   }
@@ -496,41 +496,23 @@ export struct HomePage {
     return it.origin === MediaOrigin.External || FileOps.isExternalUri(it.uri);
   }
 
-  confirmDelete(): void {
+  // 统一删除入口：默认「移出片库」（不删文件）；默认目录条目才额外提供「删除磁盘文件」。
+  // 部分选择只处理选中的条目；隐藏记录会落盘，重启后不会自动重新出现。
+  confirmRemove(): void {
     const targets: MediaItem[] = this.selectedItems();
     const count: number = targets.length;
     if (count === 0) {
       return;
     }
-    // 按条目来源分流（R3-P2-2）：工作目录文件（含子目录内）真实删除；外部导入只移出索引。
-    // 不再因为「在子目录里」就把工作目录文件也降级成软删除。
     const external: MediaItem[] = targets.filter((it: MediaItem) => this.isExternalItem(it));
     const local: MediaItem[] = targets.filter((it: MediaItem) => !this.isExternalItem(it));
-    if (external.length === 0) {
-      this.getUIContext().showAlertDialog({
-        title: '删除所选项目',
-        message: '将永久删除 ' + count + ' 项（文件夹会连同内部内容一起删除），删除后无法恢复。\n' +
-          '包含：' + this.describeTargets(targets),
-        autoCancel: true,
-        primaryButton: {
-          value: '取消',
-          action: () => {}
-        },
-        secondaryButton: {
-          value: '删除',
-          fontColor: '#E84026',
-          action: () => {
-            this.doDelete();
-          }
-        }
-      });
-      return;
-    }
+
     if (local.length === 0) {
+      // 外部导入：只移出 + 撤销长期授权，绝不删原文件
       this.getUIContext().showAlertDialog({
-        title: '从列表移除',
-        message: '仅把所选 ' + count + ' 项移出索引并撤销长期授权，不会删除磁盘上的文件；' +
-          '收藏与观看进度会保留，可稍后在设置页「已移除的条目」恢复。\n' +
+        title: '从片库移除',
+        message: '仅把所选 ' + count + ' 项移出片库索引并撤销长期授权，不会删除磁盘上的文件；' +
+          '收藏与观看进度会保留。重启后不会自动出现，需在「设置 → 导入 → 已移除的条目」手动恢复。\n' +
           '包含：' + this.describeTargets(targets),
         autoCancel: true,
         primaryButton: {
@@ -541,41 +523,83 @@ export struct HomePage {
           value: '移除',
           fontColor: '#E84026',
           action: () => {
-            this.doDelete();
+            this.doRemove(targets).catch(() => {});
           }
         }
       });
       return;
     }
-    // 混合选择：工作目录条目真删，外部条目移出索引（FileOps 按来源自动分流）
+
+    if (external.length === 0) {
+      // 默认 YPlayer 目录：主操作仍是移出（保留文件），删除磁盘文件是显式次级操作
+      this.getUIContext().showAlertDialog({
+        title: '移出片库还是删除文件？',
+        message: '仅移出：不删除磁盘文件，重启后仍保持隐藏，可在设置页手动恢复，收藏/进度保留。\n' +
+          '删除文件：永久删除磁盘文件（文件夹连同内部内容），不可恢复。\n\n' +
+          '包含：' + this.describeTargets(targets),
+        autoCancel: true,
+        primaryButton: {
+          value: '仅移出',
+          action: () => {
+            this.doRemove(targets).catch(() => {});
+          }
+        },
+        secondaryButton: {
+          value: '删除文件',
+          fontColor: '#E84026',
+          action: () => {
+            this.doDeleteFiles(targets).catch(() => {});
+          }
+        }
+      });
+      return;
+    }
+
+    // 混合来源：只做「移出全部」，避免一次操作同时删文件和保留文件造成不可预期
     this.getUIContext().showAlertDialog({
-      title: '删除 / 移除所选项目',
-      message: '所选 ' + count + ' 项中：\n' +
-        '· ' + local.length + ' 项（工作目录）将从磁盘永久删除；\n' +
-        '· ' + external.length + ' 项（外部导入）仅移出列表，原文件保留。\n' +
-        '包含：' + this.describeTargets(targets),
+      title: '移出片库',
+      message: '所选 ' + count + ' 项包含：\n' +
+        '· ' + local.length + ' 项默认目录（文件会保留）\n' +
+        '· ' + external.length + ' 项外部导入（原文件保留）\n\n' +
+        '混合选择只执行「移出片库」，不会删除任何磁盘文件；如需删除默认目录文件，请只选默认目录条目后重试。',
       autoCancel: true,
       primaryButton: {
         value: '取消',
         action: () => {}
       },
       secondaryButton: {
-        value: '继续',
-        fontColor: '#E84026',
+        value: '移出全部',
         action: () => {
-          this.doDelete();
+          this.doRemove(targets).catch(() => {});
         }
       }
     });
   }
 
-  async doDelete(): Promise<void> {
-    const targets: MediaItem[] = this.selectedItems();
+  private async doRemove(targets: MediaItem[]): Promise<void> {
     if (targets.length === 0) {
       return;
     }
-    const res: DeleteResult = await FileOps.deleteItems(targets);
+    const count: number = targets.length;
     this.exitSelect();
+    try {
+      await FileOps.removeFromLibrary(targets);
+      this.refresh();
+      this.safeToast({
+        message: '已移出片库 ' + count + ' 项（文件仍在磁盘上，重启后保持隐藏；可在设置页手动恢复）'
+      });
+    } catch (err) {
+      this.refresh();
+      this.safeToast({ message: '移出失败：' + (err as Error).message });
+    }
+  }
+
+  private async doDeleteFiles(targets: MediaItem[]): Promise<void> {
+    if (targets.length === 0) {
+      return;
+    }
+    this.exitSelect();
+    const res: DeleteResult = await FileOps.deleteItems(targets);
     this.refresh();
     let msg: string = '';
     if (res.ok > 0) {
@@ -585,7 +609,7 @@ export struct HomePage {
       msg = (msg.length > 0 ? msg + '；' : '') + res.soft + ' 项为外部导入，已移出列表（原文件保留）';
     }
     if (res.fail > 0) {
-      msg = (msg.length > 0 ? msg + '；' : '') + res.fail + ' 项删除失败（无写入权限）';
+      msg = (msg.length > 0 ? msg + '；' : '') + res.fail + ' 项删除失败（文件仍在磁盘上）';
     }
     if (res.blocked > 0) {
       msg = (msg.length > 0 ? msg + '；' : '') + res.blocked + ' 项受保护未删除';
@@ -594,6 +618,41 @@ export struct HomePage {
       msg = '没有可处理的条目';
     }
     this.safeToast({ message: msg });
+
+    // 工作目录的真实删除失败时，文件仍在磁盘上，重启后必然又出现。
+    // 不要只弹一条会消失的 toast：明确说明原因，并给出「仅从列表移除」的退路。
+    if (res.fail > 0) {
+      const failed: string[] = res.failedUris.slice();
+      const title: string = res.ok > 0 || res.soft > 0 ? '部分项目未能删除' : '删除失败';
+      this.getUIContext().showAlertDialog({
+        title: title,
+        message: '有 ' + res.fail + ' 项未能从磁盘删除（可能无写入权限，或文件正被占用）。' +
+          '这些文件仍在磁盘上，重启应用后仍会出现在列表中。\n\n' +
+          '可以点「仅移出片库」把它们暂时隐藏（不删文件，重启后保持隐藏，之后可在设置页「已移除的条目」手动恢复）。',
+        autoCancel: true,
+        primaryButton: {
+          value: '知道了',
+          action: () => {}
+        },
+        secondaryButton: {
+          value: '仅移出片库',
+          action: () => {
+            this.hideFailedDeletes(failed).catch(() => {});
+          }
+        }
+      });
+    }
+  }
+
+  private async hideFailedDeletes(uris: string[]): Promise<void> {
+    if (uris.length === 0) {
+      return;
+    }
+    LibraryVM.hideUris(uris);
+    // 必须在提示前落盘：否则杀进程后重启，这些条目仍会「复活」
+    await LibraryVM.flushHidden();
+    this.refresh();
+    this.safeToast({ message: '已移出片库 ' + uris.length + ' 项（文件仍在磁盘上，重启后保持隐藏，可在设置页手动恢复）' });
   }
 
   // ---------------- 视觉 ----------------
@@ -722,11 +781,11 @@ export struct HomePage {
       this.glassTextButton(this.allSelected() ? '取消全选' : '全选', () => this.toggleSelectAll())
 
       if (this.inFolder) {
-        // 目录内多选：按来源分流（工作目录真删 / 外部导入移出索引，R3-P2-2）
+        // 目录内多选：主操作是「移出片库」；删除磁盘文件在确认弹窗里显式选择
         Stack() {
-          SymbolGlyph($r('sys.symbol.trash_fill'))
+          SymbolGlyph($r('sys.symbol.eye_slash'))
             .fontSize(17)
-            .fontColor([this.selected.length > 0 ? '#E84026' : pal(this.isDark).sub])
+            .fontColor([this.selected.length > 0 ? pal(this.isDark).accent : pal(this.isDark).sub])
             .renderingStrategy(SymbolRenderingStrategy.SINGLE)
         }
         .width(44)
@@ -734,8 +793,8 @@ export struct HomePage {
         .borderRadius(22)
         .backgroundColor(this.pillFallback())
         .systemMaterial(GLASS_PILL)
-        .onClick(() => this.confirmDelete())
-        .accessibilityText('删除或移除')
+        .onClick(() => this.confirmRemove())
+        .accessibilityText('移出片库')
       }
     }
     .width('100%')

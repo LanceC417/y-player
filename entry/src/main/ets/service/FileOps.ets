@@ -15,11 +15,11 @@ export interface DeleteResult {
   failedUris: string[];
 }
 
-// 文件 / 文件夹的删除（多选 → 删除）。
-// 约束：只处理用户明确选中的条目。
-//  · 工作目录内的条目：真实删除（磁盘文件），随后清理收藏/进度/最近并重扫；
-//  · 外部导入（importFolders 及其子项、externals）：只做「移出索引 + 撤销持久授权」，
-//    保留收藏/进度/最近（重导入或设置页恢复后可继续），真删磁盘必须显式 allowDiskDelete=true（P1-16 / N-P1-4）。
+// 文件 / 文件夹的两种操作：
+//  · removeFromLibrary：默认「移出片库」——所有来源都只隐藏，不删文件；外部条目额外撤销授权。
+//    默认目录内被移出的文件重启后仍由 hiddenUris 过滤，必须手动恢复（不自动回到列表）。
+//  · deleteItems：显式「删除磁盘文件」——只处理用户明确选中的条目；
+//    工作目录内真实删除并清理收藏/进度/最近；外部导入仍然只移出，杜绝误删原文件（P1-16 / N-P1-4）。
 export class FileOps {
   // 受保护路径：应用工作目录本身，或它的任意上级（例如误导入的 Download 根目录）
   static isProtected(uri: string): boolean {
@@ -40,6 +40,31 @@ export class FileOps {
     }
     const externals: string[] = AppStorage.get<string[]>('externals') ?? [];
     return externals.includes(uri);
+  }
+
+  // 统一「移出片库」：所有来源都只隐藏，不删除磁盘文件。
+  // 外部条目额外撤销长期授权；默认目录条目保留文件，重启后仍由 hiddenUris 过滤，必须手动恢复。
+  static async removeFromLibrary(items: MediaItem[]): Promise<number> {
+    if (items.length === 0) {
+      return 0;
+    }
+    const uris: string[] = [];
+    const externalUris: string[] = [];
+    for (const it of items) {
+      uris.push(it.uri);
+      if (FileOps.isExternalUri(it.uri)) {
+        externalUris.push(it.uri);
+      }
+    }
+    LibraryVM.hideUris(uris);
+    // 必须在提示成功前落盘，否则强杀/重启后会重新出现
+    await LibraryVM.flushHidden();
+    for (const uri of externalUris) {
+      await MediaScanner.releasePermission(uri);
+    }
+    await LibraryVM.rescan(true);
+    YLogger.info(TAG + ': remove-from-library count=' + uris.length + ' external=' + externalUris.length);
+    return uris.length;
   }
 
   static async deleteItems(items: MediaItem[], allowDiskDelete: boolean = false): Promise<DeleteResult> {
@@ -74,6 +99,8 @@ export class FileOps {
     if (softUris.length > 0) {
       // 软删除：只隐藏 + 撤销授权，不动收藏/进度/最近（N-P1-4）
       LibraryVM.hideUris(softUris);
+      // 先等 hiddenUris 真正落盘，再撤销授权/提示成功；否则强杀后重启会「又出现」
+      await LibraryVM.flushHidden();
       for (const uri of softUris) {
         await MediaScanner.releasePermission(uri);
       }
@@ -86,7 +113,8 @@ export class FileOps {
       // 删除后强制完整重扫：并发中的旧扫描结果可能还包含刚删掉的条目
       await LibraryVM.rescan(true);
     }
-    YLogger.info(TAG + ': delete ok=' + ok + ' fail=' + fail + ' blocked=' + blocked + ' soft=' + soft);
+    YLogger.info(TAG + ': delete ok=' + ok + ' fail=' + fail + ' blocked=' + blocked + ' soft=' + soft +
+      ' failedUris=' + failedUris.length);
     return { ok: ok, fail: fail, blocked: blocked, soft: soft, failedUris: failedUris };
   }
 

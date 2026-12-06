@@ -58,15 +58,24 @@ export class LibraryVM {
   }
 
   // 一次性迁移：早期「删除失败→软删除」把一些其实还在的文件也隐藏了，导致目录看起来是空的。
-  // 升级后清空一次隐藏记录（之后的软删除照常生效）。
+  // 但旧实现会在 ver<2 时**清空 hiddenUris**，如果 hiddenVer 那次写盘失败，重启后会把用户刚做的
+  // 「从列表移除」一起清掉，表现就是「删除后重启又出现」。
+  // 现在只升级版本号，绝不自动清空；旧记录由设置页「已移除的条目」手动恢复/清空。
   private static migrateHidden(): void {
     const ver: number = AppStorage.get<number>('hiddenVer') ?? 0;
     if (ver < 2) {
-      AppStorage.setOrCreate('hiddenUris', [] as string[]);
       AppStorage.setOrCreate('hiddenVer', 2);
-      LibraryVM.persistKey('hiddenUris');
       Prefs.setString('hiddenVer', '2');
+      YLogger.info(TAG + ': hiddenVer upgraded to 2, hiddenUris preserved');
     }
+  }
+
+  // 软删除状态是「用户明确的移出索引」，必须在提示成功前落盘；否则强杀/重启会回滚。
+  static async flushHidden(): Promise<void> {
+    const hidden: string[] = LibraryVM.hiddenUris();
+    await Prefs.setString('hiddenUris', JSON.stringify(hidden));
+    await Prefs.setString('hiddenVer', '2');
+    AppStorage.setOrCreate('hiddenVer', 2);
   }
 
   private static delay(ms: number): Promise<void> {
@@ -338,6 +347,8 @@ export class LibraryVM {
         Prefs.setString(key, JSON.stringify(value));
       }
     }
+    // hiddenVer 是裸字符串（不是 JSON），单独落盘，保证软删除版本状态不丢
+    Prefs.setString('hiddenVer', '2');
   }
 
   // 启动时把落盘数据灌回 AppStorage（在 UI 渲染前调用，避免首屏空列表）
@@ -558,6 +569,8 @@ export class LibraryVM {
   }
 
   static hideUris(uris: string[]): void {
+    // 确保 hiddenVer 已升级：避免下次启动 migrateHidden 误判（虽然已不再清空，版本号仍要一致）
+    LibraryVM.migrateHidden();
     const hidden: string[] = LibraryVM.hiddenUris().slice();
     for (const u of uris) {
       if (!hidden.includes(u)) {
@@ -566,6 +579,7 @@ export class LibraryVM {
     }
     AppStorage.setOrCreate('hiddenUris', hidden);
     LibraryVM.persistKey('hiddenUris');
+    YLogger.info(TAG + ': hidden ' + uris.length + ' items, total hidden=' + hidden.length);
     LibraryVM.setLibrary(LibraryVM.library().filter((it: MediaItem) => !LibraryVM.isHidden(it.uri)));
   }
 
@@ -601,6 +615,7 @@ export class LibraryVM {
       return 0;
     }
     LibraryVM.unhideUnder(uris);
+    await LibraryVM.flushHidden();
     const externals: string[] = AppStorage.get<string[]>('externals') ?? [];
     const folders: string[] = AppStorage.get<string[]>('importFolders') ?? [];
     for (const u of uris) {
@@ -620,7 +635,7 @@ export class LibraryVM {
       return;
     }
     AppStorage.setOrCreate('hiddenUris', [] as string[]);
-    LibraryVM.persistKey('hiddenUris');
+    await LibraryVM.flushHidden();
     await LibraryVM.rescan(true);
   }
 

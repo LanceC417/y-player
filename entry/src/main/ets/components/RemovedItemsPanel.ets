@@ -94,7 +94,7 @@ export struct RemovedItemsPanel {
           .fontColor(pal(this.isDark).text)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-        Text('已从列表移除 · 文件仍在磁盘上')
+        Text('已移出片库 · 文件仍在磁盘上 · 重启后不会自动出现')
           .fontSize(10)
           .fontColor(pal(this.isDark).sub)
           .maxLines(1)
@@ -132,7 +132,7 @@ export struct RemovedItemsPanel {
       .width('100%')
       .padding({ left: 16, right: 8, top: 6 })
 
-      Text('这里只记录「从列表移除」的条目，不会删除磁盘文件。恢复后会重新扫描；外部目录若授权已失效，会显示「点按重新导入」。')
+      Text('这里只记录「移出片库」的条目，不会删除磁盘文件。重启后不会自动恢复；点「恢复」手动加入片库。外部目录若授权已失效，会显示「点按重新导入」。')
         .fontSize(11)
         .lineHeight(17)
         .fontColor(pal(this.isDark).sub)

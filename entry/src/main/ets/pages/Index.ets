@@ -25,6 +25,9 @@ import { AppSession } from '../service/AppSession';
 import { PRIVACY_VERSION } from '../common/Legal';
 import { YLogger } from '../common/YLogger';
 
+// 沉浸光感概用ArkUI体系
+import { uiMaterial } from '@kit.ArkUI';
+
 // 应用外壳：一级 HdsTabs + 系统沉浸光感悬浮胶囊。
 //
 // 实现完全对齐本地 HMTrans（components/BottomDock.ets）：
@@ -197,7 +200,94 @@ struct Index {
 
   @Builder
   tabs() {
-    HdsTabs({ barPosition: BarPosition.End, index: this.dockTab }) {
+    // 原 HdsTabs 实现（备份保留；还原时取消本段注释、删除下方原生 Tabs 实现即可）：
+    // HdsTabs({ barPosition: BarPosition.End, index: this.dockTab }) {
+    //   TabContent() {
+    //     Column() {
+    //       HomePage({ bottomInset: this.contentInset(), folderInset: this.folderDockInset() })
+    //     }
+    //     .width('100%')
+    //     .height('100%')
+    //     .padding({ top: this.safeTop })
+    //   }
+    //   .backgroundColor(pal(this.isDark).bg)
+    //   .tabBar(this.tabItem(0, '首页', $r('sys.symbol.house_fill')))
+
+    //   TabContent() {
+    //     Column() {
+    //       FavoritesPage({ bottomInset: this.contentInset() })
+    //     }
+    //     .width('100%')
+    //     .height('100%')
+    //     .padding({ top: this.safeTop })
+    //   }
+    //   .backgroundColor(pal(this.isDark).bg)
+    //   .tabBar(this.tabItem(1, '收藏', $r('sys.symbol.star_fill')))
+
+    //   TabContent() {
+    //     Column() {
+    //       RecentPage({ bottomInset: this.contentInset() })
+    //     }
+    //     .width('100%')
+    //     .height('100%')
+    //     .padding({ top: this.safeTop })
+    //   }
+    //   .backgroundColor(pal(this.isDark).bg)
+    //   .tabBar(this.tabItem(2, '最近', $r('sys.symbol.clock_fill')))
+
+    //   TabContent() {
+    //     Column() {
+    //       SettingsPage({ bottomInset: this.contentInset() })
+    //     }
+    //     .width('100%')
+    //     .height('100%')
+    //     .padding({ top: this.safeTop })
+    //   }
+    //   .backgroundColor(pal(this.isDark).bg)
+    //   .tabBar(this.tabItem(3, '设置', $r('sys.symbol.gearshape_fill')))
+    // }
+    // .width('100%')
+    // .height('100%')
+    // .backgroundColor(pal(this.isDark).bg)
+    // .barMode(BarMode.Fixed)
+    // 多选态：主胶囊收起（高度归零），由 SelectionDock 接管底部
+    // 多选态（根目录）由 SelectionDock 接管；进入子目录后主 Dock 整体隐藏（目录内用页面自己的底部浮条）
+    // 原设计：子目录隐藏主 Dock（由页面底部三件套接管），多选态也收起
+    // .barHeight(this.homeSelecting || this.homeDirDepth > 0 ? 0 : DOCK_BAR_HEIGHT)
+    // .barOverlap(true)
+    // .barPosition(BarPosition.End)
+    // .divider({ mode: DividerMode.NONE })
+    // .vertical(false)
+    // .scrollable(false)
+    // 关闭 Tab 滑动转场：避免标题/空态图标在切页时从右往左闪一下（用户反馈）
+    // .animationDuration(0)
+    // .cachedMaxCount(4, TabsCacheMode.CACHE_BOTH_SIDE)
+    // .barFloatingStyle({
+    //   // 4 个入口：菜单项 66vp，宿主宽度按 HMTrans 的 76vp/项换算
+    //   barWidth: { smallWidth: 272, mediumWidth: 304, largeWidth: 340 },
+    //   barBottomMargin: DOCK_BOTTOM_MARGIN,
+    //   // 胶囊外不叠色块/遮罩：透明与折射全部交给系统沉浸材质
+    //   // 子目录隐藏 Dock 时把渐变遮罩高度归零，避免残留一层「背景容器」盖住内容
+    //   gradientMask: { maskColor: Color.Transparent, maskHeight: this.homeDirDepth > 0 ? 0 : 88 },
+    //   adaptToHandedness: false,
+    //   systemMaterialEffect: {
+    //     materialType: hdsMaterial.MaterialType.IMMERSIVE,
+    //     materialLevel: hdsMaterial.MaterialLevel.EXQUISITE
+    //   },
+    //   thermoCtrl: true
+    // })
+    // .onSelected((index: number) => {
+    //   if (this.dockTab !== index) {
+    //     this.dockTab = index;
+    //   }
+    // })
+    // .onChange((index: number) => {
+    //   if (this.dockTab !== index) {
+    //     this.dockTab = index;
+    //   }
+    // })
+
+    Tabs({ barPosition: BarPosition.End, index: this.dockTab }) {
       TabContent() {
         Column() {
           HomePage({ bottomInset: this.contentInset(), folderInset: this.folderDockInset() })
@@ -247,30 +337,28 @@ struct Index {
     .backgroundColor(pal(this.isDark).bg)
     .barMode(BarMode.Fixed)
     // 多选态：主胶囊收起（高度归零），由 SelectionDock 接管底部
-    // 多选态（根目录）由 SelectionDock 接管；进入子目录后主 Dock 整体隐藏（目录内用页面自己的底部浮条）
-    // 原设计：子目录隐藏主 Dock（由页面底部三件套接管），多选态也收起
     .barHeight(this.homeSelecting || this.homeDirDepth > 0 ? 0 : DOCK_BAR_HEIGHT)
     .barOverlap(true)
     .barPosition(BarPosition.End)
-    .divider({ mode: DividerMode.NONE })
     .vertical(false)
     .scrollable(false)
-    // 关闭 Tab 滑动转场：避免标题/空态图标在切页时从右往左闪一下（用户反馈）
     .animationDuration(0)
     .cachedMaxCount(4, TabsCacheMode.CACHE_BOTH_SIDE)
     .barFloatingStyle({
       // 4 个入口：菜单项 66vp，宿主宽度按 HMTrans 的 76vp/项换算
-      barWidth: { smallWidth: 272, mediumWidth: 304, largeWidth: 340 },
+      barWidth: { smallBarWidth: 272, mediumBarWidth: 304, largeBarWidth: 340 },
       barBottomMargin: DOCK_BOTTOM_MARGIN,
-      // 胶囊外不叠色块/遮罩：透明与折射全部交给系统沉浸材质
-      // 子目录隐藏 Dock 时把渐变遮罩高度归零，避免残留一层「背景容器」盖住内容
-      gradientMask: { maskColor: Color.Transparent, maskHeight: this.homeDirDepth > 0 ? 0 : 88 },
+      // 胶囊外不叠色块/遮罩：透明与折射全部交给系统沉浸材质；
+      // 子目录隐藏 Dock 时把遮罩高度归零，避免残留一层「背景容器」盖住内容
+      maskColor: Color.Transparent,
+      maskHeight: this.homeDirDepth > 0 ? 0 : 88,
       adaptToHandedness: false,
-      systemMaterialEffect: {
-        materialType: hdsMaterial.MaterialType.IMMERSIVE,
-        materialLevel: hdsMaterial.MaterialLevel.EXQUISITE
-      },
-      thermoCtrl: true
+      systemMaterial: new uiMaterial.ImmersiveMaterial({
+        style: uiMaterial.ImmersiveStyle.THIN, // 底部页签推荐薄样式
+        applyShadow: true,
+        interactive: true,
+        lightEffect: { color: Color.White }
+      })
     })
     .onSelected((index: number) => {
       if (this.dockTab !== index) {

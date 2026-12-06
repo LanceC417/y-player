@@ -9,7 +9,7 @@ import {
   DOCK_LABEL_SIZE
 } from '../common/Constants';
 
-// 多选态底部胶囊：只有「收藏 / 删除」两项。
+// 多选态底部胶囊：只有「收藏 / 移除」两项。
 // 仍然用 HdsTabs + barFloatingStyle 绘制（沉浸光感只在 Tabs 底部 TabBar 等范围内生效），
 // 宿主高度 88、透明遮罩，与主 Dock 同一套参数，切换时观感一致。
 // 只占自身高度：不再铺满全屏 + Transparent，避免点「收藏/删除」穿透到下层列表（P1-7）。
@@ -58,7 +58,8 @@ export struct SelectionDock {
           this.emptyContent()
         }
         .backgroundColor(Color.Transparent)
-        .tabBar(this.item('删除', $r('sys.symbol.trash_fill'), 'delete', true))
+        // 默认动作是「移出片库」（不删文件）；删除磁盘文件在确认弹窗里作为显式次级操作
+        .tabBar(this.item('移除', $r('sys.symbol.eye_slash'), 'remove', false))
       }
       .width('100%')
       .height(88)
