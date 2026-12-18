@@ -1,5 +1,4 @@
 import { pal } from '../common/Theme';
-import { APP_NAME } from '../common/Constants';
 import { PRIVACY_SUMMARY, PRIVACY_TITLE } from '../common/Legal';
 import { PrivacyPolicyPanel } from './PrivacyPolicyPanel';
 
@@ -23,7 +22,7 @@ export struct PrivacyGate {
         PrivacyPolicyPanel({ onClose: () => { this.showPolicy = false; } })
       } else {
         Column({ space: 14 }) {
-          Text('欢迎使用 ' + APP_NAME)
+          Text($r('app.string.brand_welcome'))
             .fontSize(20)
             .fontWeight(FontWeight.Bold)
             .fontColor(pal(this.isDark).text)

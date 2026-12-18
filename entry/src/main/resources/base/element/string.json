@@ -1,8 +1,28 @@
 {
   "string": [
-    { "name": "module_desc", "value": "YPlayer 主模块" },
-    { "name": "EntryAbility_desc", "value": "YPlayer 入口 Ability" },
-    { "name": "perm_distributed", "value": "应用接续（跨设备续播）" },
-    { "name": "perm_file_persist", "value": "长期保留你导入的文件与文件夹的访问授权（重启后仍可播放）" }
+    {
+      "name": "module_desc",
+      "value": "YPlayer 主模块"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "YPlayer 入口 Ability"
+    },
+    {
+      "name": "perm_distributed",
+      "value": "应用接续（跨设备续播）"
+    },
+    {
+      "name": "perm_file_persist",
+      "value": "长期保留你导入的文件与文件夹的访问授权（重启后仍可播放）"
+    },
+    {
+      "name": "brand_welcome",
+      "value": "Welcome to YPlayer"
+    },
+    {
+      "name": "brand_version",
+      "value": "YPlayer %s"
+    }
   ]
 }

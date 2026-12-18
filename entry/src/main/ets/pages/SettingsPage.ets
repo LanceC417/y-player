@@ -1,7 +1,7 @@
 import { common } from '@kit.AbilityKit';
 import { PiPWindow } from '@kit.ArkUI';
 import { pal, ThemeManager } from '../common/Theme';
-import { APP_NAME, VERSION, SPEEDS } from '../common/Constants';
+import { VERSION, SPEEDS } from '../common/Constants';
 import { LibraryVM } from '../viewmodel/LibraryVM';
 import { Prefs } from '../service/Prefs';
 import { PrivacyPolicyPanel } from '../components/PrivacyPolicyPanel';
@@ -81,7 +81,7 @@ export struct SettingsPage {
 
   // 只读行：右侧灰色说明
   @Builder
-  rowValue(title: string, value: string) {
+  rowValue(title: string, value: ResourceStr) {
     Row() {
       Text(title)
         .fontSize(16)
@@ -460,7 +460,7 @@ export struct SettingsPage {
     Column() {
       this.sectionTitle('关于')
       Column() {
-        this.rowValue('版本', APP_NAME + ' ' + VERSION)
+        this.rowValue('版本', $r('app.string.brand_version', VERSION))
         this.rowValue('技术栈', 'ArkTS · ArkUI')
         this.rowValue('播放内核', 'AVPlayer（MOV/AVI 后续版本支持）')
         this.rowValue('数据与网络', '本地离线，无网络请求')

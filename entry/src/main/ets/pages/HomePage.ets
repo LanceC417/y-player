@@ -220,8 +220,8 @@ export struct HomePage {
     this.gridSource.update(list);
   }
 
-  private titleText(): string {
-    return this.dirStack.length > 0 ? this.crumbs[this.crumbs.length - 1] : 'Y播放器';
+  private titleText(): ResourceStr {
+    return this.dirStack.length > 0 ? this.crumbs[this.crumbs.length - 1] : $r('app.string.app_name');
   }
 
   private sortLabel(): string {

@@ -1,0 +1,12 @@
+{
+  "string": [
+    {
+      "name": "brand_welcome",
+      "value": "欢迎使用 Y播放器"
+    },
+    {
+      "name": "brand_version",
+      "value": "Y播放器 %s"
+    }
+  ]
+}
