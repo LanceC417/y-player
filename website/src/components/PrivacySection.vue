@@ -11,13 +11,13 @@ const localOnly = [
   '播放进度、收藏与最近播放',
   '排序、主题与默认倍速偏好',
   '你主动导入的文件访问授权',
-  '删除「移出片库」条目与恢复记录',
+  '移出片库的条目和恢复记录',
 ];
 
 const networkRules = [
   { k: 'V1.0', v: '不声明网络权限，不发起任何网络请求。' },
-  { k: 'V1.2 / V2.0', v: '只有你主动添加 SMB / WebDAV / DLNA 网络位置后，才连接你自己配置的地址。' },
-  { k: '始终', v: '不访问官方服务器、不上传文件、不做遥测；网络位置规划为默认只读。' },
+  { k: 'V1.2 / V2.0', v: 'SMB、WebDAV 与 DLNA 都还在规划中；计划仅在你主动添加网络位置时连接该地址。' },
+  { k: '始终', v: '当前不访问官方服务器、不上传文件、不发送使用统计；未来网络位置拟默认只读。' },
 ];
 </script>
 
@@ -25,8 +25,8 @@ const networkRules = [
   <section id="privacy" class="section privacy">
     <div class="container">
       <div class="sec-head privacy__head" data-reveal>
-        <p class="sec-head__note">隐私与数据 · 不是设置项，是默认值</p>
-        <h2 class="sec-head__title">默认，<br />不联网。</h2>
+        <p class="sec-head__note">隐私与数据</p>
+        <h2 class="sec-head__title">播放记录，<br />只留在本机。</h2>
         <p class="sec-head__lead">
           没有账号体系，没有统计上报，没有广告 SDK。所有播放记录、收藏和偏好只留在本机；
           首次启动先读隐私说明，同意之前不扫描、不创建目录、不处理分享。
@@ -36,7 +36,7 @@ const networkRules = [
       <div class="priv-grid">
         <div class="priv-col" data-reveal>
           <p class="priv-col__label mono">不收集</p>
-          <h3 class="priv-col__title serif">没有的东西，<br />不会偷偷长出来。</h3>
+          <h3 class="priv-col__title serif">不需要注册，<br />也不收集账号。</h3>
           <ul class="priv-list priv-list--cross">
             <li v-for="item in notCollected" :key="item">
               <span class="priv-mark" aria-hidden="true"></span>{{ item }}
@@ -59,7 +59,7 @@ const networkRules = [
 
         <div class="priv-col" data-reveal style="--reveal-delay: 160ms">
           <p class="priv-col__label mono">联网规则</p>
-          <h3 class="priv-col__title serif">联网，<br />必须由你主动开启。</h3>
+          <h3 class="priv-col__title serif">当前版本<br />不联网。</h3>
           <dl class="priv-rules">
             <div v-for="rule in networkRules" :key="rule.k">
               <dt class="mono">{{ rule.k }}</dt>
@@ -70,7 +70,7 @@ const networkRules = [
       </div>
 
       <div class="priv-bar" data-reveal>
-        <p><b>权限说明</b>V1.0 仅申请文件持久授权与可选的应用接续权限；网络、画中画等权限在对应能力启用时才出现。</p>
+        <p><b>权限说明</b>导入时只访问你选中的文件或文件夹；首次同意隐私说明前不会扫描文件。应用接续等能力以实际设备支持为准。</p>
       </div>
     </div>
   </section>

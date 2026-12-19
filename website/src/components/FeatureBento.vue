@@ -47,10 +47,10 @@ function stopHold() {
   <section id="features" class="section features">
     <div class="container">
       <div class="sec-head" data-reveal>
-        <p class="sec-head__note">V1.0 已落地的能力 · 有一处可以按住试试</p>
-        <h2 class="sec-head__title">播放器该有的手感，<br />一个不少。</h2>
+        <p class="sec-head__note">V1.0 功能 · 可在网页上试用部分交互</p>
+        <h2 class="sec-head__title">找得到想看的，<br />也记得看到哪。</h2>
         <p class="sec-head__lead">
-          片库、播放、续播与系统播控都已就位。不堆用不上的功能，但每天都会用到的细节，都做扎实。
+          剧集按集数排好，没看完的下次接着看。看片时可以长按加速，也能用系统播控暂停或切集。
         </p>
       </div>
 
@@ -58,7 +58,7 @@ function stopHold() {
         <!-- 片库排序 -->
         <article class="bcell bcell--library" data-reveal>
           <div class="bcell__top">
-            <h3 class="bcell__title">片库，按你的习惯排。</h3>
+            <h3 class="bcell__title">第 2 集排在第 10 集前</h3>
             <span class="bmeta">列表 / 宫格 · 文件夹优先</span>
           </div>
           <p class="bcell__text">
@@ -123,7 +123,7 @@ function stopHold() {
               <i v-for="n in 14" :key="n" :style="{ animationDelay: `${n * 55}ms` }"></i>
             </span>
           </button>
-          <p class="bcell__foot">与播放页手势一致：不通过改颜色或边缘高亮来「提示」长按。</p>
+          <p class="bcell__foot">这是网页手势演示，不会播放或读取你的视频。</p>
         </article>
 
         <!-- 进度记忆 -->
@@ -133,7 +133,7 @@ function stopHold() {
             <span class="bmeta bmeta--ink">续播 · 连播</span>
           </div>
           <p class="bcell__text bcell__text--ink">
-            进度每 5 秒落盘，暂停、切集、退后台时也会保存；看到 98% 记为已看完，从头播放会重新计时。同目录自动连播，最后一集播完停止。
+            暂停、切集或切到后台时，应用会记录播放位置。同一文件夹可接着播下一集，最后一集播完自动停止。
           </p>
 
           <ul class="eps">
@@ -155,11 +155,11 @@ function stopHold() {
         <!-- 系统能力 -->
         <article class="bcell bcell--system" data-reveal style="--reveal-delay: 80ms">
           <div class="bcell__top">
-            <h3 class="bcell__title">系统原生能力，接得住。</h3>
+            <h3 class="bcell__title">暂停、切集，不用切回应用</h3>
             <span class="bmeta">PiP · AVSession · 沉浸光感</span>
           </div>
           <p class="bcell__text">
-            不是把网页包一层壳：画中画、系统播控中心、缩略图缓存与后台扫描，都按 HarmonyOS 原生方式实现。
+            可以在系统播控中心调节播放。画中画能否使用取决于设备支持，仍待真机验证。
           </p>
 
           <div class="pip-stage" :class="{ 'pip-stage--on': pipOn }">
@@ -177,7 +177,7 @@ function stopHold() {
             <ul class="system-list">
               <li><b>画中画</b>设备支持时自动小窗，关闭即停止播放</li>
               <li><b>AVSession 播控</b>播放 / 暂停 / 切集 / 倍速 / 进度双向同步</li>
-              <li><b>缩略图</b>并发 3 + 内存与磁盘缓存，大目录快滚不卡</li>
+              <li><b>缩略图</b>图片预览有缓存，浏览片库时不必每次重新生成</li>
             </ul>
             <button type="button" class="btn btn--sm btn--ghost pip-toggle" @click="pipOn = !pipOn">
               {{ pipOn ? '退出小窗演示' : '试试小窗' }}
@@ -190,7 +190,7 @@ function stopHold() {
           <div class="wide-grid">
             <div>
               <div class="bcell__top">
-                <h3 class="bcell__title">导入，不搬家。</h3>
+                <h3 class="bcell__title">导入视频，不复制文件</h3>
                 <span class="bmeta">三条入口 · 原文件不动</span>
               </div>
               <p class="bcell__text">
@@ -201,7 +201,7 @@ function stopHold() {
                   <span class="import-list__tag mono">目录</span>
                   <div>
                     <b>默认工作目录</b>
-                    把视频放进 <code class="mono">Download/YPlayer</code>，回到应用自动节流刷新。
+                    把视频放进 <code class="mono">Download/YPlayer</code>。部分设备的实际目录不同，请在设置里查看。
                   </div>
                 </li>
                 <li>

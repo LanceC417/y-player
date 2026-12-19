@@ -172,13 +172,19 @@ struct Index {
   }
 
 
-  private itemColor(on: boolean): string {
+  private itemColor(on: boolean): ResourceColor {
     return on ? pal(this.isDark).accent : pal(this.isDark).sub;
+  }
+
+  private localized(value: ResourceStr): string {
+    if (typeof value === 'string') return value;
+    try { return this.getUIContext().getHostContext()!.resourceManager.getStringSync(value.id); }
+    catch (_) { return ''; }
   }
 
   // 单个菜单项：图标 + 文字，选中仅变色/加粗（无背景色）
   @Builder
-  tabItem(index: number, label: string, symbol: Resource) {
+  tabItem(index: number, label: ResourceStr, symbol: Resource) {
     Column({ space: 1 }) {
       SymbolGlyph(symbol)
         .fontSize(DOCK_ICON_SIZE)
@@ -194,8 +200,8 @@ struct Index {
     .width(DOCK_ITEM_WIDTH)
     .height(DOCK_ITEM_HEIGHT)
     .justifyContent(FlexAlign.Center)
-    .accessibilityText(label)
-    .accessibilityDescription('切换到' + label + '页')
+    .accessibilityText(this.localized(label))
+
   }
 
   @Builder
@@ -211,7 +217,7 @@ struct Index {
     //     .padding({ top: this.safeTop })
     //   }
     //   .backgroundColor(pal(this.isDark).bg)
-    //   .tabBar(this.tabItem(0, '首页', $r('sys.symbol.house_fill')))
+    //   .tabBar(this.tabItem(0, $r('app.string.ui_home'), $r('sys.symbol.house_fill')))
 
     //   TabContent() {
     //     Column() {
@@ -222,7 +228,7 @@ struct Index {
     //     .padding({ top: this.safeTop })
     //   }
     //   .backgroundColor(pal(this.isDark).bg)
-    //   .tabBar(this.tabItem(1, '收藏', $r('sys.symbol.star_fill')))
+    //   .tabBar(this.tabItem(1, $r('app.string.ui_favorites'), $r('sys.symbol.star_fill')))
 
     //   TabContent() {
     //     Column() {
@@ -233,7 +239,7 @@ struct Index {
     //     .padding({ top: this.safeTop })
     //   }
     //   .backgroundColor(pal(this.isDark).bg)
-    //   .tabBar(this.tabItem(2, '最近', $r('sys.symbol.clock_fill')))
+    //   .tabBar(this.tabItem(2, $r('app.string.ui_recent'), $r('sys.symbol.clock_fill')))
 
     //   TabContent() {
     //     Column() {
@@ -244,7 +250,7 @@ struct Index {
     //     .padding({ top: this.safeTop })
     //   }
     //   .backgroundColor(pal(this.isDark).bg)
-    //   .tabBar(this.tabItem(3, '设置', $r('sys.symbol.gearshape_fill')))
+    //   .tabBar(this.tabItem(3, $r('app.string.ui_settings_4'), $r('sys.symbol.gearshape_fill')))
     // }
     // .width('100%')
     // .height('100%')
@@ -297,7 +303,7 @@ struct Index {
         .padding({ top: this.safeTop })
       }
       .backgroundColor(pal(this.isDark).bg)
-      .tabBar(this.tabItem(0, '首页', $r('sys.symbol.house_fill')))
+      .tabBar(this.tabItem(0, $r('app.string.ui_home'), $r('sys.symbol.house_fill')))
 
       TabContent() {
         Column() {
@@ -308,7 +314,7 @@ struct Index {
         .padding({ top: this.safeTop })
       }
       .backgroundColor(pal(this.isDark).bg)
-      .tabBar(this.tabItem(1, '收藏', $r('sys.symbol.star_fill')))
+      .tabBar(this.tabItem(1, $r('app.string.ui_favorites'), $r('sys.symbol.star_fill')))
 
       TabContent() {
         Column() {
@@ -319,7 +325,7 @@ struct Index {
         .padding({ top: this.safeTop })
       }
       .backgroundColor(pal(this.isDark).bg)
-      .tabBar(this.tabItem(2, '最近', $r('sys.symbol.clock_fill')))
+      .tabBar(this.tabItem(2, $r('app.string.ui_recent'), $r('sys.symbol.clock_fill')))
 
       TabContent() {
         Column() {
@@ -330,7 +336,7 @@ struct Index {
         .padding({ top: this.safeTop })
       }
       .backgroundColor(pal(this.isDark).bg)
-      .tabBar(this.tabItem(3, '设置', $r('sys.symbol.gearshape_fill')))
+      .tabBar(this.tabItem(3, $r('app.string.ui_settings_4'), $r('sys.symbol.gearshape_fill')))
     }
     .width('100%')
     .height('100%')

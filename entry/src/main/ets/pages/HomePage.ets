@@ -224,10 +224,12 @@ export struct HomePage {
     return this.dirStack.length > 0 ? this.crumbs[this.crumbs.length - 1] : $r('app.string.app_name');
   }
 
-  private sortLabel(): string {
-    const label: string = SORT_LABELS[normalizeSort(this.sortMode)];
-    return label !== undefined && label.length > 0 ? label : '按名称排序';
+  private sortOptionLabel(mode: string): Resource {
+    if (mode === 'type') return $r('app.string.ui_sort_type');
+    if (mode === 'time') return $r('app.string.ui_sort_time');
+    return $r('app.string.ui_sort_name');
   }
+  private sortLabel(): Resource { return this.sortOptionLabel(normalizeSort(this.sortMode)); }
 
   private displayItems(): MediaItem[] {
     const q: string = this.query.trim().toLowerCase();
@@ -393,10 +395,10 @@ export struct HomePage {
   @Builder
   importMenu() {
     Menu() {
-      MenuItem({ content: '导入视频文件' }).onClick(() => {
+      MenuItem({ content: $r('app.string.ui_import_videos') }).onClick(() => {
         this.doImport('files');
       })
-      MenuItem({ content: '导入文件夹' }).onClick(() => {
+      MenuItem({ content: $r('app.string.ui_import_folder') }).onClick(() => {
         this.doImport('folders');
       })
     }
@@ -685,7 +687,7 @@ export struct HomePage {
 
   // 文本胶囊按钮：两个字的动作（多选 / 全选）用文字，避免图标被误解
   @Builder
-  glassTextButton(label: string, onTap: () => void) {
+  glassTextButton(label: ResourceStr, onTap: () => void) {
     Text(label)
       .fontSize(13)
       .fontWeight(FontWeight.Medium)
@@ -703,6 +705,9 @@ export struct HomePage {
   folderTitleRow() {
     Row({ space: 8 }) {
       this.glassIconButton($r('sys.symbol.chevron_left'), () => this.goUp())
+      if (this.dirStack.length === 0) {
+        Image($r('app.media.startup_logo')).width(28).height(28).objectFit(ImageFit.Contain)
+      }
       Text(this.titleText())
         .fontSize(24)
         .fontWeight(FontWeight.Bold)
@@ -730,6 +735,9 @@ export struct HomePage {
       if (this.dirStack.length > 0) {
         this.glassIconButton($r('sys.symbol.chevron_left'), () => this.goUp())
       }
+      if (this.dirStack.length === 0) {
+        Image($r('app.media.startup_logo')).width(28).height(28).objectFit(ImageFit.Contain)
+      }
       Text(this.titleText())
         .fontSize(24)
         .fontWeight(FontWeight.Bold)
@@ -737,7 +745,7 @@ export struct HomePage {
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .layoutWeight(1)
-      this.glassTextButton('多选', () => this.enterSelect())
+      this.glassTextButton($r('app.string.ui_select'), () => this.enterSelect())
       this.glassIconButton($r('sys.symbol.magnifyingglass'), () => {
         this.searchOpen = !this.searchOpen;
         if (!this.searchOpen) {
@@ -768,7 +776,7 @@ export struct HomePage {
       .backgroundColor(this.pillFallback())
       .systemMaterial(GLASS_PILL)
       .onClick(() => this.exitSelect())
-      .accessibilityText('退出多选')
+      .accessibilityText($r('app.string.ui_exit_selection'))
 
       Text('已选择 ' + this.selected.length + ' 项')
         .fontSize(16)
@@ -778,7 +786,7 @@ export struct HomePage {
         .layoutWeight(1)
         .margin({ left: 2 })
 
-      this.glassTextButton(this.allSelected() ? '取消全选' : '全选', () => this.toggleSelectAll())
+      this.glassTextButton(this.allSelected() ? $r('app.string.ui_deselect_all') : $r('app.string.ui_select_all'), () => this.toggleSelectAll())
 
       if (this.inFolder) {
         // 目录内多选：主操作是「移出片库」；删除磁盘文件在确认弹窗里显式选择
@@ -821,7 +829,7 @@ export struct HomePage {
         .backgroundColor(this.pillFallback())
         .systemMaterial(GLASS_PILL)
         .bindMenu(this.importMenu, { placement: Placement.Bottom })
-        .accessibilityText('导入')
+        .accessibilityText($r('app.string.ui_import'))
 
         Blank()
       } else {
@@ -958,7 +966,7 @@ export struct HomePage {
   sortMenu() {
     Menu() {
       ForEach(SORT_ORDER, (m: string) => {
-        MenuItem({ content: SORT_LABELS[m] })
+        MenuItem({ content: this.sortOptionLabel(m) })
           .selected(normalizeSort(this.sortMode) === m)
           .selectIcon(true)
           .onClick(() => {

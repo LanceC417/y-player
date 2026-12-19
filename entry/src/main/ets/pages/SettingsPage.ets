@@ -1,5 +1,6 @@
+import { AppearanceCard } from '../components/AppearanceCard';
 import { common } from '@kit.AbilityKit';
-import { PiPWindow } from '@kit.ArkUI';
+import { PiPWindow, uiMaterial } from '@kit.ArkUI';
 import { pal, ThemeManager } from '../common/Theme';
 import { VERSION, SPEEDS } from '../common/Constants';
 import { LibraryVM } from '../viewmodel/LibraryVM';
@@ -18,15 +19,9 @@ interface ToastSpec {
 // 右侧只读灰字 / 下拉 / 按钮；行高 56，不加分隔线，靠留白分组。
 //
 // 轮次 7（用户反馈）：
-//  · 主题 / 默认倍速不再用胶囊 Select（割裂），改成和首页排序一致的原生菜单：
+//  · 主题与语言使用统一原生 Select；默认倍速沿用播放设置菜单：
 //    文本 + 下三角触发，菜单里「最前方打勾」，不加任何底色；
 //  · 「重新扫描索引 / 画中画·闪控窗」不是选项，改成矩形按钮（圆角 8 + 轻阴影），不再用箭头误导。
-const THEME_MODES: string[] = ['system', 'light', 'dark'];
-const THEME_LABELS: Record<string, string> = {
-  'system': '跟随系统',
-  'light': '浅色',
-  'dark': '深色'
-};
 
 @Component
 export struct SettingsPage {
@@ -47,10 +42,6 @@ export struct SettingsPage {
     }
   }
 
-  private themeIndex(): number {
-    const i: number = THEME_MODES.indexOf(this.themeMode);
-    return i >= 0 ? i : 0;
-  }
 
   private accentSurface(): ResourceColor {
     return this.isDark ? '#33FFB800' : '#1FF0A000';
@@ -70,7 +61,7 @@ export struct SettingsPage {
   }
 
   @Builder
-  sectionTitle(t: string) {
+  sectionTitle(t: ResourceStr) {
     Text(t)
       .fontSize(13)
       .fontColor(pal(this.isDark).sub)
@@ -81,7 +72,7 @@ export struct SettingsPage {
 
   // 只读行：右侧灰色说明
   @Builder
-  rowValue(title: string, value: ResourceStr) {
+  rowValue(title: ResourceStr, value: ResourceStr) {
     Row() {
       Text(title)
         .fontSize(16)
@@ -101,55 +92,10 @@ export struct SettingsPage {
     .padding({ left: 16, right: 16 })
   }
 
-  // 下拉触发器：主题色高亮 = 明确「可点」；菜单绑在触发器自身并居中展开 → 与控件对齐，不再异位
-  @Builder
-  themeRow() {
-    Row() {
-      Text('主题')
-        .fontSize(16)
-        .fontColor(pal(this.isDark).text)
-      Blank()
-      Row({ space: 6 }) {
-        Text(THEME_LABELS[this.themeMode])
-          .fontSize(13)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(pal(this.isDark).accent)
-          .maxLines(1)
-        SymbolGlyph($r('sys.symbol.arrowtriangle_down_fill'))
-          .fontSize(8)
-          .fontColor([pal(this.isDark).accent])
-          .renderingStrategy(SymbolRenderingStrategy.SINGLE)
-      }
-      .height(32)
-      .padding({ left: 8, right: 8 })
-      .bindMenu(this.themeMenu, { placement: Placement.Bottom })
-    }
-    .width('100%')
-    .height(56)
-    .padding({ left: 16, right: 16 })
-  }
-
-  // 菜单：与首页排序完全一致（MenuItem.selected + selectIcon → 最前方打勾，无底色）
-  @Builder
-  themeMenu() {
-    Menu() {
-      ForEach(THEME_MODES, (m: string) => {
-        MenuItem({ content: THEME_LABELS[m] })
-          .selected(this.themeMode === m)
-          .selectIcon(true)
-          .onClick(() => {
-            AppStorage.setOrCreate('themeMode', m);
-            Prefs.setString('themeMode', m);
-            ThemeManager.apply(this.getUIContext().getHostContext() as common.UIAbilityContext);
-          })
-      }, (m: string) => m)
-    }
-  }
-
   @Builder
   speedRow() {
     Row() {
-      Text('默认倍速')
+      Text($r('app.string.ui_default_speed'))
         .fontSize(16)
         .fontColor(pal(this.isDark).text)
       Blank()
@@ -208,10 +154,10 @@ export struct SettingsPage {
   @Builder
   defaultDirRow() {
     Column({ space: 3 }) {
-      Text('默认工作目录')
+      Text($r('app.string.ui_default_library_folder'))
         .fontSize(16)
         .fontColor(pal(this.isDark).text)
-      Text('优先 Download/YPlayer；为空时沿用有片源的旧目录')
+      Text($r('app.string.ui_uses_download_yplayer_first_keeps_an_existing_folder_when_it_contains_'))
         .fontSize(11)
         .fontColor(pal(this.isDark).sub)
       Text('当前：' + LibraryVM.rootLabel())
@@ -229,10 +175,10 @@ export struct SettingsPage {
   rescanRow() {
     Row() {
       Column({ space: 3 }) {
-        Text('重新扫描索引')
+        Text($r('app.string.ui_rescan_library'))
           .fontSize(16)
           .fontColor(pal(this.isDark).text)
-        Text('文件变动 / 授权恢复后刷新片库')
+        Text($r('app.string.ui_refresh_after_files_change_or_access_is_restored'))
           .fontSize(11)
           .fontColor(pal(this.isDark).sub)
       }
@@ -250,10 +196,10 @@ export struct SettingsPage {
   removedRow() {
     Row() {
       Column({ space: 3 }) {
-        Text('已移除的条目')
+        Text($r('app.string.ui_removed_items'))
           .fontSize(16)
           .fontColor(pal(this.isDark).text)
-        Text('「从列表移除」后可在这里找回；不会删除磁盘文件')
+        Text($r('app.string.ui_restore_items_removed_from_the_library_files_on_disk_are_kept'))
           .fontSize(11)
           .fontColor(pal(this.isDark).sub)
           .maxLines(1)
@@ -276,10 +222,10 @@ export struct SettingsPage {
   thumbCacheRow() {
     Row() {
       Column({ space: 3 }) {
-        Text('缩略图磁盘缓存')
+        Text($r('app.string.ui_thumbnail_cache'))
           .fontSize(16)
           .fontColor(pal(this.isDark).text)
-        Text('长期使用会累积；可手动清理，下次进入会重新生成')
+        Text($r('app.string.ui_clear_cached_thumbnails_they_will_be_generated_again_when_needed'))
           .fontSize(11)
           .fontColor(pal(this.isDark).sub)
           .maxLines(1)
@@ -310,11 +256,11 @@ export struct SettingsPage {
   @Builder
   privacyRow() {
     Row() {
-      Text('隐私与本地数据')
+      Text($r('app.string.ui_privacy_local_data'))
         .fontSize(16)
         .fontColor(pal(this.isDark).text)
       Blank()
-      Text('纯本地 · 无账号')
+      Text($r('app.string.ui_local_only_no_account'))
         .fontSize(13)
         .fontColor(pal(this.isDark).sub)
         .margin({ left: 12, right: 6 })
@@ -342,7 +288,7 @@ export struct SettingsPage {
   @Builder
   pipRow() {
     Row() {
-      Text('画中画 / 闪控窗')
+      Text($r('app.string.ui_picture_in_picture'))
         .fontSize(16)
         .fontColor(pal(this.isDark).text)
       Blank()
@@ -385,28 +331,21 @@ export struct SettingsPage {
 
   @Builder
   appearanceSection() {
-    Column() {
-      this.sectionTitle('外观')
-      Column() {
-        this.themeRow()
-      }
-      .width('100%')
-      .borderRadius(18)
-      .backgroundColor(pal(this.isDark).surface)
-      .clip(true)
-    }
-    .width('100%')
-    .alignItems(HorizontalAlign.Start)
+    AppearanceCard({ initialTheme: this.themeMode, triggerAccent: this.isDark ? $r('app.color.brand_accent') : $r('app.color.appearance_trigger_text'), onThemeChanged: (mode: string) => {
+      AppStorage.setOrCreate('themeMode', mode);
+      void Prefs.setString('themeMode', mode);
+      ThemeManager.apply(this.getUIContext().getHostContext() as common.UIAbilityContext);
+    } })
   }
 
   @Builder
   playbackSection() {
     Column() {
-      this.sectionTitle('播放')
+      this.sectionTitle($r('app.string.ui_playback'))
       Column() {
         this.speedRow()
-        this.rowValue('长按 2x', '开启 · 松手恢复原倍速')
-        this.rowValue('音量', '系统音量（设备按键 / 播控中心）')
+        this.rowValue($r('app.string.ui_hold_for_2'), $r('app.string.ui_enabled_release_to_restore_playback_speed'))
+        this.rowValue($r('app.string.ui_volume'), $r('app.string.ui_system_volume_device_buttons_control_center'))
       }
       .width('100%')
       .borderRadius(18)
@@ -420,10 +359,10 @@ export struct SettingsPage {
   @Builder
   importSection() {
     Column() {
-      this.sectionTitle('导入')
+      this.sectionTitle($r('app.string.ui_import'))
       Column() {
         this.defaultDirRow()
-        this.rowValue('最近扫描', this.scanError.length > 0 ? '失败：' + this.scanError : '正常')
+        this.rowValue($r('app.string.ui_last_scan'), this.scanError.length > 0 ? '失败：' + this.scanError : '正常')
         this.rescanRow()
         this.removedRow()
         this.thumbCacheRow()
@@ -440,11 +379,11 @@ export struct SettingsPage {
   @Builder
   miniWindowSection() {
     Column() {
-      this.sectionTitle('小窗与投播')
+      this.sectionTitle($r('app.string.ui_mini_window_casting'))
       Column() {
         this.pipRow()
         // 投播尚未实现：不再虚标「播放器内入口」，与 docs/18 V2.0 规划一致（R3-P2-4）
-        this.rowValue('投播', '后续版本支持（V2.0 规划）')
+        this.rowValue($r('app.string.ui_casting'), $r('app.string.ui_planned_for_a_future_release_v2_0'))
       }
       .width('100%')
       .borderRadius(18)
@@ -458,12 +397,12 @@ export struct SettingsPage {
   @Builder
   aboutSection() {
     Column() {
-      this.sectionTitle('关于')
+      this.sectionTitle($r('app.string.ui_about'))
       Column() {
-        this.rowValue('版本', $r('app.string.brand_version', VERSION))
-        this.rowValue('技术栈', 'ArkTS · ArkUI')
-        this.rowValue('播放内核', 'AVPlayer（MOV/AVI 后续版本支持）')
-        this.rowValue('数据与网络', '本地离线，无网络请求')
+        this.rowValue($r('app.string.ui_version'), $r('app.string.brand_version', VERSION))
+        this.rowValue($r('app.string.ui_built_with'), 'ArkTS · ArkUI')
+        this.rowValue($r('app.string.ui_playback_engine'), $r('app.string.ui_avplayer_mov_avi_planned_for_a_future_release'))
+        this.rowValue($r('app.string.ui_data_network'), $r('app.string.ui_offline_no_network_requests'))
         this.privacyRow()
       }
       .width('100%')
@@ -475,19 +414,24 @@ export struct SettingsPage {
     .alignItems(HorizontalAlign.Start)
   }
 
-  build() {
-    Stack() {
-      Column() {
-      Row() {
-        Text('设置')
+  @Builder
+  PageHeader() {
+    Row() {
+        Text($r('app.string.ui_settings_4'))
           .fontSize(26)
           .fontWeight(FontWeight.Bold)
           .fontColor(pal(this.isDark).text)
       }
       .width('100%')
-      .height(44)
+      .height(56)
       .padding({ left: 20, right: 20 })
-      .margin({ top: 6, bottom: 18 })
+
+  }
+
+  build() {
+    Stack() {
+      Navigation() {
+
 
       Scroll() {
         Column({ space: 22 }) {
@@ -500,14 +444,19 @@ export struct SettingsPage {
         .width('100%')
         .alignItems(HorizontalAlign.Start)
         // bottomInset = 胶囊上沿 + 12vp：滚到底最后一张卡片刚好停在胶囊上方一点点
-        .padding({ left: 20, right: 20, bottom: this.bottomInset })
+        .padding({ left: 20, right: 20, top: 64, bottom: this.bottomInset })
       }
-      .layoutWeight(1)
+      .height('100%')
       .scrollBar(BarState.Off)
       .align(Alignment.TopStart)
       }
       .width('100%')
       .height('100%')
+      .title({ builder: this.PageHeader, height: 56 }, { barStyle: BarStyle.STACK,
+        backgroundColor: Color.Transparent, systemMaterial: uiMaterial.Material.empty,
+        scrollEffectOptions: { scrollEffectType: ScrollEffectType.GRADUAL_BLUR } })
+      .hideBackButton(true).hideToolBar(true).mode(NavigationMode.Stack)
+
 
       if (this.showPolicy) {
         Column() {

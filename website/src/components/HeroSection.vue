@@ -13,24 +13,23 @@ import AppDemo from './AppDemo.vue';
       <div class="hero__copy">
         <p class="hero__meta">
           <span class="hero__dot"></span>
-          HarmonyOS 7 · API 26+ 原生应用
+          鸿蒙 7 原生视频播放器
           <span class="hero__sep">/</span>
           <span class="mono">V1.0 可运行原型</span>
         </p>
 
         <h1 class="hero__title serif">
-          <span class="hero__line">片是你的，</span>
-          <span class="hero__line">播放器也是你的。</span>
+          <span class="hero__line">打开本地视频，</span>
+          <span class="hero__line">接着上次看。</span>
         </h1>
 
         <p class="hero__lead">
-          Y播放器（YPlayer）是一款 HarmonyOS 原生本地 / 私有网络视频播放器。不提供片源、不运营服务端，
-          没有广告、账号和追踪；默认不联网，也绝不改动你的原片。
+          Y播放器（YPlayer）帮你整理手机下载的视频、自己的录屏和一整个剧集文件夹。点开就看，退出后记住进度。当前只播本机文件，不用登录、不联网，也不改原片。
         </p>
 
         <div class="hero__actions">
-          <a href="#preview" class="btn btn--amber">上手体验界面</a>
-          <a href="#roadmap" class="btn btn--ghost">看版本路线</a>
+          <a href="#preview" class="btn btn--amber">试试网页演示</a>
+          <a href="#roadmap" class="btn btn--ghost">看看开发进度</a>
         </div>
 
         <dl class="hero__spec">

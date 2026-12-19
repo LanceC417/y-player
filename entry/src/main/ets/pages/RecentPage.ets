@@ -1,3 +1,4 @@
+import { uiMaterial } from '@kit.ArkUI';
 import { pal } from '../common/Theme';
 import { MediaItem } from '../model/MediaItem';
 import { LibraryVM, Playlist } from '../viewmodel/LibraryVM';
@@ -60,19 +61,24 @@ export struct RecentPage {
     }
   }
 
-  build() {
-    Stack({ alignContent: Alignment.TopStart }) {
-      Column() {
-        Row() {
-          Text('最近')
+  @Builder
+  PageHeader() {
+    Row() {
+          Text($r('app.string.ui_recent'))
             .fontSize(26)
             .fontWeight(FontWeight.Bold)
             .fontColor(pal(this.isDark).text)
         }
         .width('100%')
-        .height(44)
+        .height(56)
         .padding({ left: 20, right: 20 })
-        .margin({ top: 6, bottom: 12 })
+
+  }
+
+  build() {
+    Stack({ alignContent: Alignment.TopStart }) {
+      Navigation() {
+
 
         if (this.items.length > 0) {
           List() {
@@ -89,7 +95,8 @@ export struct RecentPage {
             }, (it: MediaItem) => `${it.uri}-${it.modifiedTime}`)
           }
           .width('100%')
-          .layoutWeight(1)
+          .height('100%')
+          .contentStartOffset(64)
           .scrollBar(BarState.Off)
           // List padding 不产生尾部滚动空间；contentEndOffset 才能让最后一行滚到 Dock 上方
           .contentEndOffset(this.bottomInset)
@@ -97,6 +104,11 @@ export struct RecentPage {
       }
       .width('100%')
       .height('100%')
+      .title({ builder: this.PageHeader, height: 56 }, { barStyle: BarStyle.STACK,
+        backgroundColor: Color.Transparent, systemMaterial: uiMaterial.Material.empty,
+        scrollEffectOptions: { scrollEffectType: ScrollEffectType.GRADUAL_BLUR } })
+      .hideBackButton(true).hideToolBar(true).mode(NavigationMode.Stack)
+
 
       // 空态：整页居中，与首页/收藏落点一致
       if (this.items.length === 0) {

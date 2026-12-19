@@ -20,7 +20,7 @@ const versions = [
 const facts = [
   '平台：HarmonyOS 7 · API 26+',
   '设备：手机 / 平板 / 2in1',
-  '反馈：内测群与应用市场公告',
+  '发布与反馈入口以正式公告为准',
   '说明：项目开发中，页面内容仅供参考',
 ];
 </script>
@@ -31,8 +31,8 @@ const facts = [
       <div class="ftr__top">
         <div class="ftr__pitch">
           <YMark class="ftr__mark" :weight="140" />
-          <h2 class="ftr__title serif">放自己的片，<br />干干净净。</h2>
-          <p class="ftr__lead">Y播放器（YPlayer）· HarmonyOS 原生本地 / 私有网络视频播放器。</p>
+          <h2 class="ftr__title serif">自己的视频，<br />打开接着看。</h2>
+          <p class="ftr__lead">Y播放器（YPlayer）· 鸿蒙本地视频播放器，目前为可运行原型。</p>
           <div class="ftr__actions">
             <a href="#preview" class="btn btn--amber">回到界面预览</a>
             <a href="#roadmap" class="btn btn--ghost">查看版本路线</a>

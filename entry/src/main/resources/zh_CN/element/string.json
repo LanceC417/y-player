@@ -1,0 +1,204 @@
+{
+  "string": [
+    {
+      "name": "appearance_section",
+      "value": "外观"
+    },
+    {
+      "name": "appearance_theme",
+      "value": "主题"
+    },
+    {
+      "name": "appearance_language",
+      "value": "语言"
+    },
+    {
+      "name": "appearance_system",
+      "value": "跟随系统"
+    },
+    {
+      "name": "appearance_light",
+      "value": "浅色"
+    },
+    {
+      "name": "appearance_dark",
+      "value": "深色"
+    },
+    {
+      "name": "ui_home",
+      "value": "首页"
+    },
+    {
+      "name": "ui_settings_4",
+      "value": "设置"
+    },
+    {
+      "name": "ui_favorites",
+      "value": "收藏"
+    },
+    {
+      "name": "ui_recent",
+      "value": "最近"
+    },
+    {
+      "name": "ui_playback",
+      "value": "播放"
+    },
+    {
+      "name": "ui_import",
+      "value": "导入"
+    },
+    {
+      "name": "ui_mini_window_casting",
+      "value": "小窗与投播"
+    },
+    {
+      "name": "ui_about",
+      "value": "关于"
+    },
+    {
+      "name": "ui_default_speed",
+      "value": "默认倍速"
+    },
+    {
+      "name": "ui_default_library_folder",
+      "value": "默认工作目录"
+    },
+    {
+      "name": "ui_uses_download_yplayer_first_keeps_an_existing_folder_when_it_contains_",
+      "value": "优先 Download/YPlayer；为空时沿用有片源的旧目录"
+    },
+    {
+      "name": "ui_rescan_library",
+      "value": "重新扫描索引"
+    },
+    {
+      "name": "ui_refresh_after_files_change_or_access_is_restored",
+      "value": "文件变动 / 授权恢复后刷新片库"
+    },
+    {
+      "name": "ui_removed_items",
+      "value": "已移除的条目"
+    },
+    {
+      "name": "ui_restore_items_removed_from_the_library_files_on_disk_are_kept",
+      "value": "「从列表移除」后可在这里找回；不会删除磁盘文件"
+    },
+    {
+      "name": "ui_thumbnail_cache",
+      "value": "缩略图磁盘缓存"
+    },
+    {
+      "name": "ui_clear_cached_thumbnails_they_will_be_generated_again_when_needed",
+      "value": "长期使用会累积；可手动清理，下次进入会重新生成"
+    },
+    {
+      "name": "ui_privacy_local_data",
+      "value": "隐私与本地数据"
+    },
+    {
+      "name": "ui_local_only_no_account",
+      "value": "纯本地 · 无账号"
+    },
+    {
+      "name": "ui_picture_in_picture",
+      "value": "画中画 / 闪控窗"
+    },
+    {
+      "name": "ui_hold_for_2",
+      "value": "长按 2x"
+    },
+    {
+      "name": "ui_enabled_release_to_restore_playback_speed",
+      "value": "开启 · 松手恢复原倍速"
+    },
+    {
+      "name": "ui_volume",
+      "value": "音量"
+    },
+    {
+      "name": "ui_system_volume_device_buttons_control_center",
+      "value": "系统音量（设备按键 / 播控中心）"
+    },
+    {
+      "name": "ui_last_scan",
+      "value": "最近扫描"
+    },
+    {
+      "name": "ui_casting",
+      "value": "投播"
+    },
+    {
+      "name": "ui_planned_for_a_future_release_v2_0",
+      "value": "后续版本支持（V2.0 规划）"
+    },
+    {
+      "name": "ui_version",
+      "value": "版本"
+    },
+    {
+      "name": "ui_built_with",
+      "value": "技术栈"
+    },
+    {
+      "name": "ui_playback_engine",
+      "value": "播放内核"
+    },
+    {
+      "name": "ui_avplayer_mov_avi_planned_for_a_future_release",
+      "value": "AVPlayer（MOV/AVI 后续版本支持）"
+    },
+    {
+      "name": "ui_data_network",
+      "value": "数据与网络"
+    },
+    {
+      "name": "ui_offline_no_network_requests",
+      "value": "本地离线，无网络请求"
+    },
+    {
+      "name": "ui_select",
+      "value": "多选"
+    },
+    {
+      "name": "ui_no_favorites_yet",
+      "value": "还没有收藏"
+    },
+    {
+      "name": "ui_exit_selection",
+      "value": "退出多选"
+    },
+    {
+      "name": "app_name",
+      "value": "Y播放器"
+    },
+    {
+      "name": "ui_sort_name",
+      "value": "按名称排序"
+    },
+    {
+      "name": "ui_sort_type",
+      "value": "按类型排序"
+    },
+    {
+      "name": "ui_sort_time",
+      "value": "按时间排序"
+    },
+    {
+      "name": "ui_import_videos",
+      "value": "导入视频文件"
+    },
+    {
+      "name": "ui_import_folder",
+      "value": "导入文件夹"
+    },
+    {
+      "name": "ui_select_all",
+      "value": "全选"
+    },
+    {
+      "name": "ui_deselect_all",
+      "value": "取消全选"
+    }
+  ]
+}

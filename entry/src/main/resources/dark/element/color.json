@@ -3,6 +3,10 @@
     {
       "name": "start_window_background",
       "value": "#0B0C0F"
+    },
+    {
+      "name": "brand_accent",
+      "value": "#FFB800"
     }
   ]
 }

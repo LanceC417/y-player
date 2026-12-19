@@ -5,8 +5,8 @@ const versions = [
   {
     id: 'v10', code: 'V1.0', stage: '可运行原型', state: '当前基线', tone: 'current',
     price: '验证方向 · 非发布版',
-    title: '可运行原型：本地播放闭环',
-    desc: '外壳、片库、播放与设置已经成型，用来验证方向。它是一个能跑通核心路径的原型，不是可发布版本。',
+    title: '当前原型：先做好本地播放',
+    desc: '原型可导入本地视频、打开播放、保存进度和管理片库，尚未在应用市场发布。',
     features: [
       { label: '默认目录 Download/YPlayer 零点击递归扫描', status: 'done' },
       { label: 'MP4 / M4V / MKV / TS / FLV 系统硬解播放', status: 'done' },
@@ -22,10 +22,10 @@ const versions = [
     id: 'v11', code: 'V1.1', stage: '内测', state: '准备中', tone: 'soon',
     price: '免费 · 小范围内测',
     title: '内测：把「播放器」做完整',
-    desc: '先清零审核 P0，再补手势、字幕、音轨、画面比例、更多倍速、继续观看——本地播放的核心，不依赖网络。',
+    desc: '准备完善字幕、音轨、画面比例和播放手势。不用等网络片库，这些都是本地看视频会用到的功能。',
     features: [
-      { label: '审核 P0 清零与数据安全修复', status: 'done' },
-      { label: 'Prefs 持久化与高频状态 2s 合并落盘', status: 'done' },
+      { label: '修复影响使用的问题，检查文件操作', status: 'done' },
+      { label: '保存播放进度和设置', status: 'done' },
       { label: '分区手势、双击跳转、捏合缩放', status: 'partial' },
       { label: '字幕：外挂 / 内嵌、编码识别、偏移与样式', status: 'plan' },
       { label: '音轨与字幕轨切换、画面比例', status: 'plan' },
@@ -36,8 +36,8 @@ const versions = [
   {
     id: 'v12', code: 'V1.2', stage: '公测', state: '规划中', tone: 'plan',
     price: '免费 · AppGallery 公测',
-    title: '公测：把「片库 + 私有网络」做通',
-    desc: '单独一个版本验证 SMB / WebDAV 与本地 Range 代理，同时补上 RDB、文件管理、搜索筛选、继续观看与多端适配。必须先通过技术 Spike。',
+    title: '公测规划：自己的网络片库',
+    desc: '计划验证能否直接浏览和播放自己的 SMB 或 WebDAV 片库，并完善搜索与文件管理。网络播放还没有开放。',
     features: [
       { label: 'SMB / WebDAV：添加、浏览与播放', status: 'plan' },
       { label: '本地 HTTP Range 代理', status: 'plan' },
@@ -49,9 +49,9 @@ const versions = [
   },
   {
     id: 'v20', code: 'V2.0', stage: '正式版', state: '规划中', tone: 'plan',
-    price: '1–3 元买断 + 自愿捐赠',
-    title: '正式版：完整、克制、可付费',
-    desc: '交付 DLNA、投播与接续闭环、自研 MOV / AVI demuxer、可访问性与国际化，以及稳定性与商店合规收尾。无订阅、无广告、不搞功能分层。',
+    price: '价格待正式公告',
+    title: '正式版规划：兼容更多设备和格式',
+    desc: '计划评估 DLNA、投播、设备间接续与 MOV / AVI 支持，同时完善可访问性和发布准备，最终以正式发布为准。',
     features: [
       { label: 'DLNA / UPnP 发现与播放', status: 'plan' },
       { label: '投播 / AVCast 与智慧屏', status: 'plan' },
@@ -130,13 +130,13 @@ const active = computed(() => versions.find((v) => v.id === activeId.value) || v
       <div class="pricing" data-reveal>
         <div class="price">
           <span class="price__label mono">内测 · 公测</span>
-          <p class="price__big serif">完全免费</p>
-          <p class="price__desc">不锁功能、不加广告，从小范围内测到 AppGallery 公测逐步放开。</p>
+          <p class="price__big serif">计划免费</p>
+          <p class="price__desc">计划先小范围验证，再决定公测范围。什么时候开放，以正式通知为准。</p>
         </div>
         <div class="price">
           <span class="price__label mono">正式版</span>
-          <p class="price__big serif">1–3 元买断</p>
-          <p class="price__desc">上线前公布价格；无订阅、无广告、不设「高级版」功能分层。</p>
+          <p class="price__big serif">价格待定</p>
+          <p class="price__desc">正式版定价与获取方式以上线公告为准。</p>
         </div>
         <div class="price">
           <span class="price__label mono">捐赠</span>

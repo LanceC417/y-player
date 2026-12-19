@@ -4,37 +4,37 @@ import { ref, computed } from 'vue';
 const formats = [
   {
     id: 'MP4', status: 'ok', short: '可播放',
-    v1: '可直接播放（系统硬解）', v2: '持续支持',
+    v1: '设备支持对应编码时可播', v2: '持续支持',
     note: '最常见的视频容器，手机与相机拍摄的主流选择。',
   },
   {
     id: 'M4V', status: 'ok', short: '可播放',
-    v1: '可直接播放（系统硬解）', v2: '持续支持',
+    v1: '设备支持对应编码时可播', v2: '持续支持',
     note: 'Apple 生态常见的 MP4 变体，系统解码支持即可播放。',
   },
   {
     id: 'MKV', status: 'ok', short: '可播放',
-    v1: '可直接播放（系统硬解）', v2: '字幕与音轨切换（V1.1 规划）',
+    v1: '设备支持对应编码时可播', v2: '字幕与音轨切换（V1.1 规划）',
     note: '剧集与动漫常见的多轨容器；播放能力以系统硬解与片源编码为准。',
   },
   {
     id: 'TS', status: 'ok', short: '可播放',
-    v1: '可直接播放（系统硬解）', v2: '持续支持',
+    v1: '设备支持对应编码时可播', v2: '持续支持',
     note: '录播与传输流常见容器，按系统解码能力播放。',
   },
   {
     id: 'FLV', status: 'ok', short: '可播放',
-    v1: '可直接播放（系统硬解）', v2: '持续支持',
+    v1: '设备支持对应编码时可播', v2: '持续支持',
     note: '老牌网络视频格式，系统支持即可直接播放。',
   },
   {
     id: 'MOV', status: 'no', short: '暂不支持',
-    v1: '明确说明原因，不黑屏', v2: '自研 demuxer + 系统硬解（V2.0 规划）',
+    v1: '明确说明原因，不黑屏', v2: '改善 MOV / AVI 兼容性（V2.0 规划）',
     note: 'iPhone 与相机拍摄常见格式。V1.0 会给出说明，并提供「用系统播放器打开」的出口，原文件不动。',
   },
   {
     id: 'AVI', status: 'no', short: '暂不支持',
-    v1: '明确说明原因，不黑屏', v2: '自研 demuxer + 系统硬解（V2.0 规划）',
+    v1: '明确说明原因，不黑屏', v2: '改善 MOV / AVI 兼容性（V2.0 规划）',
     note: '老设备与本地收藏常见容器。同样提供系统播放器入口作为兜底。',
   },
   {
@@ -63,10 +63,10 @@ function statusLabel(format) {
   <section id="formats" class="section formats">
     <div class="container">
       <div class="sec-head" data-reveal>
-        <p class="sec-head__note">格式支持 · 能播就写能播，不能播就说清楚</p>
-        <h2 class="sec-head__title">支持什么，<br />先说实话。</h2>
+        <p class="sec-head__note">格式支持</p>
+        <h2 class="sec-head__title">你的文件，<br />能不能播？</h2>
         <p class="sec-head__lead">
-          V1.0 使用系统解码能力播放常见容器；遇到暂不支持的格式，会解释原因并给出下一步，而不是静默黑屏。
+          MP4、M4V、MKV、TS、FLV 能否播放取决于系统是否支持视频的具体编码。MOV 和 AVI 暂不支持，可试着用系统播放器打开。
         </p>
       </div>
 
@@ -114,7 +114,7 @@ function statusLabel(format) {
       </div>
 
       <p class="fmt-note" data-reveal>
-        能否播放还取决于片源编码是否在设备硬解能力范围内。Y播放器不改原片、不转码，也不用软件解码冒充「流畅」。
+        即使文件后缀相同，编码也可能不同。Y播放器不会通过转码修改原文件。
       </p>
     </div>
   </section>

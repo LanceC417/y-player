@@ -1,3 +1,4 @@
+import { AppearanceSettings } from '../common/AppearanceSettings';
 import { AbilityConstant, UIAbility, Want, ConfigurationConstant, common, Configuration } from '@kit.AbilityKit';
 import { window, display } from '@kit.ArkUI';
 import { BusinessError, deviceInfo, SuppressWarnings, SuppressWarningsType } from '@kit.BasicServicesKit';
@@ -165,6 +166,7 @@ export default class EntryAbility extends UIAbility {
       if (mainWin !== undefined) {
         this.readInsets(mainWin);
       }
+      AppearanceSettings.restore(this.context);
       YLogger.info(`${TAG}: windowStage ready`);
     });
   }

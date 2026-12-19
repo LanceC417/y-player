@@ -2,28 +2,28 @@ import { common, ConfigurationConstant } from '@kit.AbilityKit';
 import { YLogger } from './YLogger';
 
 export interface Palette {
-  bg: string;
-  surface: string;
-  surfaceAlt: string;
-  text: string;
-  sub: string;
-  line: string;
-  accent: string;
-  onAccent: string;
+  bg: ResourceColor;
+  surface: ResourceColor;
+  surfaceAlt: ResourceColor;
+  text: ResourceColor;
+  sub: ResourceColor;
+  line: ResourceColor;
+  accent: ResourceColor;
+  onAccent: ResourceColor;
 }
 
 const DARK: Palette = {
-  bg: '#0B0C0F', surface: '#15161A', surfaceAlt: '#1C1E24',
-  text: '#F2F3F5', sub: '#90939B', line: '#26282E',
-  accent: '#FFB800', onAccent: '#181A1F'
+  bg: $r('sys.color.background_secondary'), surface: $r('sys.color.comp_background_primary'), surfaceAlt: $r('sys.color.comp_background_secondary'),
+  text: $r('sys.color.font_primary'), sub: $r('sys.color.font_secondary'), line: $r('sys.color.comp_divider'),
+  accent: $r('app.color.brand_accent'), onAccent: $r('sys.color.font_on_primary')
 };
 
 const LIGHT: Palette = {
-  bg: '#F2F3F6', surface: '#FFFFFF', surfaceAlt: '#EBEDF1',
-  text: '#17181C', sub: '#8A8D95', line: '#E5E7EC',
+  bg: $r('sys.color.background_secondary'), surface: $r('sys.color.comp_background_primary'), surfaceAlt: $r('sys.color.comp_background_secondary'),
+  text: $r('sys.color.font_primary'), sub: $r('sys.color.font_secondary'), line: $r('sys.color.comp_divider'),
   // 品牌琥珀色保持原值（用户明确偏好）：不为 WCAG 对比度改成深棕。
   // P2-21 的浅色对比度问题作为已知取舍记录在 docs/09 修复记录里。
-  accent: '#F0A000', onAccent: '#FFFFFF'
+  accent: $r('app.color.brand_accent'), onAccent: $r('sys.color.font_on_primary')
 };
 
 export function pal(isDark: boolean): Palette {

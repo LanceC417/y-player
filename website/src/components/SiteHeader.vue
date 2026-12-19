@@ -66,7 +66,7 @@ onBeforeUnmount(() => {
   <header class="hdr" :class="{ 'is-scrolled': scrolled, 'is-open': menuOpen }">
     <div class="notice" role="note" aria-label="站点公告">
       <span class="notice__dot" aria-hidden="true"></span>
-      <p>项目开发中非最终结果，页面内容仅供参考</p>
+      <p>正在开发，当前网页展示的是交互演示，未正式发布。</p>
     </div>
     <div class="hdr__inner container">
       <a href="#top" class="brand" aria-label="Y播放器 首页" @click="menuOpen = false">
@@ -119,7 +119,7 @@ onBeforeUnmount(() => {
         </a>
       </nav>
       <div class="mmenu__foot container">
-        <a href="#preview" class="btn btn--amber" @click="menuOpen = false">上手体验界面</a>
+        <a href="#preview" class="btn btn--amber" @click="menuOpen = false">试试网页演示</a>
         <p class="mono">HarmonyOS 7 · API 26+ / V1.0 可运行原型</p>
       </div>
     </div>

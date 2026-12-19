@@ -23,6 +23,206 @@
     {
       "name": "brand_version",
       "value": "YPlayer %s"
+    },
+    {
+      "name": "appearance_section",
+      "value": "Appearance"
+    },
+    {
+      "name": "appearance_theme",
+      "value": "Theme"
+    },
+    {
+      "name": "appearance_language",
+      "value": "Language"
+    },
+    {
+      "name": "appearance_system",
+      "value": "Follow system"
+    },
+    {
+      "name": "appearance_light",
+      "value": "Light"
+    },
+    {
+      "name": "appearance_dark",
+      "value": "Dark"
+    },
+    {
+      "name": "ui_home",
+      "value": "Home"
+    },
+    {
+      "name": "ui_settings_4",
+      "value": "Settings"
+    },
+    {
+      "name": "ui_favorites",
+      "value": "Favorites"
+    },
+    {
+      "name": "ui_recent",
+      "value": "Recent"
+    },
+    {
+      "name": "ui_playback",
+      "value": "Playback"
+    },
+    {
+      "name": "ui_import",
+      "value": "Import"
+    },
+    {
+      "name": "ui_mini_window_casting",
+      "value": "Mini window & casting"
+    },
+    {
+      "name": "ui_about",
+      "value": "About"
+    },
+    {
+      "name": "ui_default_speed",
+      "value": "Default speed"
+    },
+    {
+      "name": "ui_default_library_folder",
+      "value": "Default library folder"
+    },
+    {
+      "name": "ui_uses_download_yplayer_first_keeps_an_existing_folder_when_it_contains_",
+      "value": "Uses Download/YPlayer first; keeps an existing folder when it contains videos."
+    },
+    {
+      "name": "ui_rescan_library",
+      "value": "Rescan library"
+    },
+    {
+      "name": "ui_refresh_after_files_change_or_access_is_restored",
+      "value": "Refresh after files change or access is restored"
+    },
+    {
+      "name": "ui_removed_items",
+      "value": "Removed items"
+    },
+    {
+      "name": "ui_restore_items_removed_from_the_library_files_on_disk_are_kept",
+      "value": "Restore items removed from the library; files on disk are kept."
+    },
+    {
+      "name": "ui_thumbnail_cache",
+      "value": "Thumbnail cache"
+    },
+    {
+      "name": "ui_clear_cached_thumbnails_they_will_be_generated_again_when_needed",
+      "value": "Clear cached thumbnails; they will be generated again when needed."
+    },
+    {
+      "name": "ui_privacy_local_data",
+      "value": "Privacy & local data"
+    },
+    {
+      "name": "ui_local_only_no_account",
+      "value": "Local only · No account"
+    },
+    {
+      "name": "ui_picture_in_picture",
+      "value": "Picture-in-picture"
+    },
+    {
+      "name": "ui_hold_for_2",
+      "value": "Hold for 2×"
+    },
+    {
+      "name": "ui_enabled_release_to_restore_playback_speed",
+      "value": "Enabled · Release to restore playback speed"
+    },
+    {
+      "name": "ui_volume",
+      "value": "Volume"
+    },
+    {
+      "name": "ui_system_volume_device_buttons_control_center",
+      "value": "System volume (device buttons / control center)"
+    },
+    {
+      "name": "ui_last_scan",
+      "value": "Last scan"
+    },
+    {
+      "name": "ui_casting",
+      "value": "Casting"
+    },
+    {
+      "name": "ui_planned_for_a_future_release_v2_0",
+      "value": "Planned for a future release (V2.0)"
+    },
+    {
+      "name": "ui_version",
+      "value": "Version"
+    },
+    {
+      "name": "ui_built_with",
+      "value": "Built with"
+    },
+    {
+      "name": "ui_playback_engine",
+      "value": "Playback engine"
+    },
+    {
+      "name": "ui_avplayer_mov_avi_planned_for_a_future_release",
+      "value": "AVPlayer (MOV/AVI planned for a future release)"
+    },
+    {
+      "name": "ui_data_network",
+      "value": "Data & network"
+    },
+    {
+      "name": "ui_offline_no_network_requests",
+      "value": "Offline, no network requests"
+    },
+    {
+      "name": "ui_select",
+      "value": "Select"
+    },
+    {
+      "name": "ui_no_favorites_yet",
+      "value": "No favorites yet"
+    },
+    {
+      "name": "ui_exit_selection",
+      "value": "Exit selection"
+    },
+    {
+      "name": "app_name",
+      "value": "YPlayer"
+    },
+    {
+      "name": "ui_sort_name",
+      "value": "Sort by name"
+    },
+    {
+      "name": "ui_sort_type",
+      "value": "Sort by type"
+    },
+    {
+      "name": "ui_sort_time",
+      "value": "Sort by date"
+    },
+    {
+      "name": "ui_import_videos",
+      "value": "Import videos"
+    },
+    {
+      "name": "ui_import_folder",
+      "value": "Import folder"
+    },
+    {
+      "name": "ui_select_all",
+      "value": "Select all"
+    },
+    {
+      "name": "ui_deselect_all",
+      "value": "Deselect all"
     }
   ]
 }

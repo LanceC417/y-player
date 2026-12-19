@@ -1,28 +1,28 @@
 <script setup>
 const principles = [
   {
-    title: '不投广告，不做账号',
+    title: '打开就能看',
     text: '没有开屏广告、信息流或会员解锁，也没有登录、手机号与用户画像。',
     tag: '0 广告 / 0 账号',
   },
   {
     title: '不转码，不改原片',
-    text: '播放输出等于片源本身：不转码、不重封装、不改文件名、不做画面遮蔽。',
+    text: '播放时不转码、不改名、不改动原文件。',
     tag: '原片直出',
   },
   {
     title: '不复制原文件',
-    text: '系统选择器、系统分享、文件管理的「打开方式」只建立索引，文件留在原地。',
+    text: '从系统选择、分享或打开的视频，直接加入片库，原文件留在原来的位置。',
     tag: '索引，不是拷贝',
   },
   {
     title: '默认不联网',
-    text: 'V1.0 不声明网络权限；只有你主动添加网络位置后，才连接自己配置的地址。',
+    text: 'V1.0 不发起网络请求。添加自己的网络位置，是后续版本才考虑的能力。',
     tag: '本地优先',
   },
   {
     title: '失败，也必须说清楚',
-    text: '无法播放时说明原因并给出下一步：交给系统播放器，或等待后续版本，不静默黑屏。',
+    text: '遇到 MOV 或 AVI 等不支持的格式时，会提示原因，并提供用系统播放器打开的入口。',
     tag: '不黑屏',
   },
 ];
@@ -32,10 +32,10 @@ const principles = [
   <section id="principles" class="section on-paper principles">
     <div class="container">
       <div class="sec-head" data-reveal>
-        <p class="sec-head__note">产品原则 · 我们先决定不做什么</p>
-        <h2 class="sec-head__title">没有内容平台，<br />只有一台播放器。</h2>
+        <p class="sec-head__note">使用方式</p>
+        <h2 class="sec-head__title">片库里放的，<br />都是你自己的视频。</h2>
         <p class="sec-head__lead">
-          Y播放器不靠内容留住你，也不靠广告养活自己。它只做一件事：把你自己的视频，完整、顺畅、不动分毫地播放出来。
+          从下载文件夹、系统文件选择器或分享菜单打开自己的视频。应用不内置影片，不推荐在线内容。
         </p>
       </div>
 
@@ -44,8 +44,7 @@ const principles = [
           <p class="plead__label">定位</p>
           <h3 class="plead__title serif">不提供片源，<br />不运营服务端。</h3>
           <p class="plead__text">
-            Y播放器不是在线视频平台。它不内置任何影片、不做资源站、不帮你找片。
-            首页出现的每一个文件，都来自你的设备，或你主动配置的私有网络位置。
+            当前片库只显示本机视频，不会出现示例影片或在线推荐。你可以选单个文件，也可以导入一整个文件夹。
           </p>
           <pre class="plead__tree mono" aria-label="默认片库目录结构示例"><span class="plead__root">Download/YPlayer/</span>
 ├─ 海边日落.mp4
@@ -55,7 +54,7 @@ const principles = [
    └─ 第2集 夜宿.mkv</pre>
           <div class="plead__foot">
             <span class="plead__tag mono">默认工作目录</span>
-            <span class="plead__note">放进去，回到应用就能看到。</span>
+            <span class="plead__note">通常放进这个目录即可，实际路径见应用设置。</span>
           </div>
         </article>
 

@@ -1,5 +1,6 @@
 {
   "color": [
+    { "name": "appearance_trigger_text", "value": "#8B5D00" },
     {
       "name": "start_window_background",
       "value": "#F2F3F6"
@@ -15,6 +16,10 @@
     {
       "name": "brand_light",
       "value": "#FFFFFF"
+    },
+    {
+      "name": "brand_accent",
+      "value": "#F0A000"
     }
   ]
 }
