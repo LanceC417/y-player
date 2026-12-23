@@ -161,12 +161,12 @@ struct Index {
     return false;
   }
 
-  // 页面内容底部让位：胶囊上沿 + 12vp
+  // 页面内容底部让位：胶囊上沿 + 20vp
   private contentInset(): number {
     return dockInset(this.safeBottom);
   }
 
-  // 子目录悬浮控件让位：底边距 + 40 控件 + 12 间距
+  // 子目录悬浮控件让位：底边距 + 40 控件 + 20 间距
   private folderDockInset(): number {
     return Math.max(DOCK_BOTTOM_MARGIN, this.safeBottom + 8) + 40 + DOCK_CONTENT_GAP;
   }

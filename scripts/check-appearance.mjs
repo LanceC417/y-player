@@ -51,20 +51,28 @@ try {
   assert.doesNotMatch(trigger, /\.backgroundColor\(|\.border\(|\.borderRadius\(|\.systemMaterial\(/);
   assert.match(card, /'简体中文'/); assert.match(card, /'English'/);
   const settings = await readFile(join(project, 'entry/src/main/ets/pages/SettingsPage.ets'), 'utf8');
-  assert.ok(settings.includes("triggerAccent: this.isDark ? $r('app.color.brand_accent') : $r('app.color.appearance_trigger_text')"));
+  // 2026-12-23 用户定稿：浅/深色均使用实际主题强调色，不再套独立深棕前景。
+  assert.ok(settings.includes("triggerAccent: pal(this.isDark).accent"));
+  assert.ok(card.includes("triggerAccent: ResourceColor = $r('app.color.brand_accent')"));
+  const palette = await readFile(join(project, 'entry/src/main/ets/common/Theme.ets'), 'utf8');
+  assert.equal((palette.match(/accent: \$r\('app\.color\.brand_accent'\)/g) ?? []).length, 2);
   const light = JSON.parse(await readFile(join(project, 'entry/src/main/resources/base/element/color.json'), 'utf8'));
-  const color = light.color.find(item => item.name === 'appearance_trigger_text').value;
+  const dark = JSON.parse(await readFile(join(project, 'entry/src/main/resources/dark/element/color.json'), 'utf8'));
+  const color = light.color.find(item => item.name === 'brand_accent').value;
+  const darkColor = dark.color.find(item => item.name === 'brand_accent').value;
+  assert.match(color, /^#[0-9a-f]{6}$/i);
+  assert.match(darkColor, /^#[0-9a-f]{6}$/i);
   function luminance(hex) {
     const values = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
       .map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
     return values[0] * 0.2126 + values[1] * 0.7152 + values[2] * 0.0722;
   }
-  // 手册规定浅色 comp_background_primary 为白色；较深浅灰作为额外余量。
+  // 保留对比度诊断：用户要求复用同色系的实际品牌色，浅色对比度不足为已知取舍，
+  // 不把诊断视为 WCAG 合规通过，也不在提交时自动把主题改回深棕色。
   assert.match(card, /sys\.color\.comp_background_primary/);
   for (const surface of ['#FFFFFF', '#E5E5EA']) {
     const ratio = (luminance(surface) + 0.05) / (luminance(color) + 0.05);
-    assert.ok(ratio >= 4.5, `${color} / ${surface}: ${ratio.toFixed(2)}:1`);
-    console.log(`Appearance contrast: ${color} / ${surface} = ${ratio.toFixed(2)}:1`);
+    console.log(`Appearance contrast: ${color} / ${surface} = ${ratio.toFixed(2)}:1${ratio < 4.5 ? ' (known design tradeoff; below AA)' : ''}`);
   }
   for (const locale of ['base','en_US','zh_CN']) {
     const data = JSON.parse(await readFile(join(project, 'entry/src/main/resources', locale, 'element/string.json'), 'utf8'));

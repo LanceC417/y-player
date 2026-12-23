@@ -30,7 +30,7 @@ export struct SettingsPage {
   @StorageLink('defaultSpeedIdx') defaultSpeedIdx: number = 1;
   @StorageLink('scanError') scanError: string = '';
   @StorageLink('hiddenUris') hiddenUris: string[] = [];
-  @Prop bottomInset: number = 88;
+  @Prop bottomInset: number = 96;
   @State showPolicy: boolean = false;
   @State showRemoved: boolean = false;
 
@@ -331,7 +331,7 @@ export struct SettingsPage {
 
   @Builder
   appearanceSection() {
-    AppearanceCard({ initialTheme: this.themeMode, triggerAccent: this.isDark ? $r('app.color.brand_accent') : $r('app.color.appearance_trigger_text'), onThemeChanged: (mode: string) => {
+    AppearanceCard({ initialTheme: this.themeMode, triggerAccent: pal(this.isDark).accent, onThemeChanged: (mode: string) => {
       AppStorage.setOrCreate('themeMode', mode);
       void Prefs.setString('themeMode', mode);
       ThemeManager.apply(this.getUIContext().getHostContext() as common.UIAbilityContext);
@@ -443,11 +443,12 @@ export struct SettingsPage {
         }
         .width('100%')
         .alignItems(HorizontalAlign.Start)
-        // bottomInset = 胶囊上沿 + 12vp：滚到底最后一张卡片刚好停在胶囊上方一点点
+        // bottomInset = 胶囊上沿 + 20vp：末项与悬浮胶囊保持统一间距
         .padding({ left: 20, right: 20, top: 64, bottom: this.bottomInset })
       }
       .height('100%')
       .scrollBar(BarState.Off)
+      .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
       .align(Alignment.TopStart)
       }
       .width('100%')

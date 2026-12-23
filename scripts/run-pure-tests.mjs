@@ -85,8 +85,13 @@ try {
   check('extOf nested', extOf('Show.S01E02.MKV'), 'mkv');
 
   // Dock 让位（safeBottom 大时抬起）
-  check('dockInset(0)', dockInset(0), 88);
-  check('dockInset(40)', dockInset(40), 112);
+  check('dock content gap', Constants.DOCK_CONTENT_GAP, 20);
+  check('dockInset(0)', dockInset(0), 96);
+  check('dockInset(16)', dockInset(16), 96);
+  check('dockInset(40)', dockInset(40), 120);
+  const settingsPage = await readFile(join(repoRoot, 'entry/src/main/ets/pages/SettingsPage.ets'), 'utf8');
+  assert.match(settingsPage, /Scroll\(\)\s*\{[\s\S]*?\.edgeEffect\(EdgeEffect\.Spring, \{ alwaysEnabled: true \}\)/, 'settings scroll uses native edge spring');
+  passed++;
 
   // 时间格式：长视频补小时位（R3-P3-4）
   check('fmtClock 0', fmtClock(0), '00:00');

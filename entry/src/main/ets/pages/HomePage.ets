@@ -70,9 +70,9 @@ export struct HomePage {
   @State searchOpen: boolean = false;
   @State query: string = '';
   @State selected: string[] = [];
-  @Prop bottomInset: number = 88;
+  @Prop bottomInset: number = 96;
   // 子目录悬浮控件让位（外壳 FolderDock 的 inset）
-  @Prop folderInset: number = 76;
+  @Prop folderInset: number = 84;
   private listSource: MediaDataSource = new MediaDataSource();
   private gridSource: MediaDataSource = new MediaDataSource();
   private lastAutoScan: number = 0;

@@ -52,8 +52,8 @@ export function extOf(name: string): string {
 export const DOCK_BAR_HEIGHT: number = 52;
 // 胶囊下沿到屏幕底的间距（vp）。手机 24vp；存在手势条等大安全区时抬起，避免压到系统手势（P2-16）。
 export const DOCK_BOTTOM_MARGIN: number = 24;
-// 页面内容滚到底后与胶囊上沿的间隙（vp）：只高一点点。
-export const DOCK_CONTENT_GAP: number = 12;
+// 内容末项到胶囊上沿的间隙（vp）：与有谱系列其他项目统一。
+export const DOCK_CONTENT_GAP: number = 20;
 // 单个菜单项尺寸（vp）
 export const DOCK_ITEM_WIDTH: number = 66;
 export const DOCK_ITEM_HEIGHT: number = 44;

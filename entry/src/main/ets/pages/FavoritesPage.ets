@@ -18,7 +18,7 @@ export struct FavoritesPage {
   // 收藏列表本身是数据源：多选「收藏」/ 单条星标后要立刻反映到本页（否则切回来看不到）
   @StorageLink('favorites') @Watch('onTick') favorites: string[] = [];
   @State items: MediaItem[] = [];
-  @Prop bottomInset: number = 104;
+  @Prop bottomInset: number = 96;
 
   private safeToast(opt: ToastSpec): void {
     try {

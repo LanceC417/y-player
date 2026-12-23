@@ -36,7 +36,7 @@ function languageOptions(): AppearanceChoice[] {
 @ComponentV2
 export struct AppearanceCard {
   @Param initialTheme: string = 'system';
-  @Param triggerAccent: ResourceColor = $r('app.color.appearance_trigger_text');
+  @Param triggerAccent: ResourceColor = $r('app.color.brand_accent');
   @Event onThemeChanged: (mode: string) => void = (_mode: string) => {};
   @Local theme: string = 'system';
   @Local language: string = 'default';

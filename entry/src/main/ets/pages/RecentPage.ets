@@ -18,7 +18,7 @@ export struct RecentPage {
   // 播放记录变化（recentMap 重新赋值）时同步刷新
   @StorageLink('recentMap') @Watch('onTick') recentMap: Record<string, number> = {};
   @State items: MediaItem[] = [];
-  @Prop bottomInset: number = 104;
+  @Prop bottomInset: number = 96;
 
   private safeToast(opt: ToastSpec): void {
     try {
