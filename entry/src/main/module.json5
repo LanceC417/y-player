@@ -23,7 +23,7 @@
         "name": "EntryAbility",
         "srcEntry": "./ets/entryability/EntryAbility.ets",
         "description": "$string:EntryAbility_desc",
-        "icon": "$media:app_icon",
+        "icon": "$media:launcher_layered",
         "label": "$string:app_name",
         // 启动窗口图标置空（透明图）：系统启动窗口只露背景，logo 由应用首帧统一绘制，
         // 避免「系统图标 + 应用 logo」两个 logo 在窗口过渡时重叠错位

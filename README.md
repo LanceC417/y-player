@@ -3,7 +3,7 @@
 HarmonyOS 7（API 26）**原生本地视频播放器**：无服务端、无片源、无广告、无账号、不改原片；默认不联网。**不内置任何示例视频**——列表里出现的每个文件都来自你设备上的 Download / 导入目录。
 V2.0 计划在用户主动授权后接入自己的 NAS / WebDAV / DLNA，v1 只做本地播放。
 
-> 项目目录：`YPlayer`；bundle：`com.linksc.yvideo`（改包名会导致升级/签名断链）。
+> 项目目录：`YPlayer`；bundle：`com.yopu.yplayer`（历史自动签名测试包为 `com.linksc.yvideo`；迁移前备份数据，新旧包不覆盖安装）。
 > 默认片库目录：优先 `Download/YPlayer`。部分设备的 DOWNLOAD 模式只返回应用专属目录；若 `YPlayer` 为空且旧目录（如 `Download/com.linksc.yvideo`）已有片源，会沿用旧目录以避免片库突然变空。设置页显示规则与当前实际路径。
 
 ---
@@ -96,13 +96,13 @@ entry/src/main/ets/
 export DEVECO_SDK_HOME=/Applications/DevEco-Studio.app/Contents/sdk
 NODE=/Applications/DevEco-Studio.app/Contents/tools/node/bin/node
 HVIGOR=/Applications/DevEco-Studio.app/Contents/tools/hvigor/bin/hvigorw.js
-"$NODE" "$HVIGOR" --mode module -p product=default -p module=entry@default assembleHap --no-daemon
+"$NODE" "$HVIGOR" --mode module -p product=development -p buildMode=debug -p module=entry@default assembleHap --no-daemon
 ```
 
-产物：`entry/build/default/outputs/default/entry-default-signed.hap`；安装：
+产物：`entry/build/development/outputs/default/entry-default-signed.hap`；安装（仅 Debug）：
 
 ```bash
-hdc install -r entry/build/default/outputs/default/entry-default-signed.hap
+hdc install -r entry/build/development/outputs/default/entry-default-signed.hap
 ```
 
 ### 测试
@@ -115,7 +115,8 @@ node scripts/run-pure-tests.mjs   # 22 条纯逻辑断言：排序/时间格式/
 
 - 仓库不再跟踪 `build-profile.json5`；本机配置由 `signing.local.json`（gitignore）+ `scripts/setup-signing.mjs` 生成。
 - 首次配置看 [signing/README.md](signing/README.md)；模板是 `build-profile.sample.json5`。
-- 上架前在 `signing.local.json` 增加 `release` 段并把 `productSigning` 改成 `release`；release 证书/Profile 需 AGC 申请。
+- 调试产品 `development` 绑定 `deviceDebug`，发布产品 `default` 绑定 `marketRelease`。本机配置 `release` 段并重新运行生成脚本后，使用 `default + release` 构建正式 APP；发布 Profile 必须包含获批的 `ohos.permission.FILE_ACCESS_PERSIST`。
+- 正式发布包：`"$NODE" "$HVIGOR" --mode project -p product=default -p buildMode=release assembleApp --no-daemon`，产物位于 `build/outputs/default/y-player-default-signed.app`；验签确认实际 release Profile 与 ACL 后才上传。
 - 旧提交中的本机 debug 加密口令仍在 git 历史（P1-13 残留）；不要继续往可提交文件写新口令。
 - `entry/obfuscation-rules.txt` 已改为 ArkGuard 正确的 `-keep-global-name` 语法，只保留真实符号。
 

@@ -24,3 +24,6 @@
 *.log
 # Agent workspace (local notes/evidence)
 /.workbuddy/
+
+# Local DevEco signing material (never commit)
+.sign/

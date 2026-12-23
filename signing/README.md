@@ -23,12 +23,14 @@ node scripts/setup-signing.mjs
 ~~~bash
 DEVECO_SDK_HOME=/Applications/DevEco-Studio.app/Contents/sdk \
 /Applications/DevEco-Studio.app/Contents/tools/hvigor/bin/hvigorw \
-  assembleHap --mode module -p product=default -p buildMode=debug --no-daemon
+  assembleHap --mode module -p product=development -p buildMode=debug --no-daemon
 ~~~
 
 ## release 签名（上架前）
 
-signing.local.json 增加 release 段并把 productSigning 改成 release：
+未配置 Release Profile 时 default 不签名，禁止上传；development 永远使用 Debug。
+
+signing.local.json 增加 release 段（须包含获批 FILE_ACCESS_PERSIST ACL 的真实 Release Profile）：
 
 ~~~json
 {
@@ -41,12 +43,11 @@ signing.local.json 增加 release 段并把 productSigning 改成 release：
     "signAlg": "SHA256withECDSA",
     "storeFile": "/path/to/release.p12",
     "storePassword": "<CI secret>"
-  },
-  "productSigning": "release"
+  }
 }
 ~~~
 
-然后运行 node scripts/setup-signing.mjs 并执行 buildMode=release。release 证书与 Profile 必须从 AppGallery Connect 申请，仓库无法代生成；CI 中把口令放 secret，不要提交 signing.local.json。
+然后运行 node scripts/setup-signing.mjs 并执行 product=default、buildMode=release、assembleApp。2026-12-23 YPlayer 的 FILE_ACCESS_PERSIST ACL 已获批，真实发布 Profile 已配置并通过验签；其他开发者需自行申请本人的 APP ID/ACL/Profile。release 证书与 Profile 必须从 AppGallery Connect 申请，仓库无法代生成；CI 中把口令放 secret，不要提交 signing.local.json。
 
 ## 历史泄露说明
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 从 signing.local.json（gitignore）+ build-profile.sample.json5 生成本机 build-profile.json5。
 // 目的：把签名材料/口令移出可提交文件，避免继续写入 git 历史（审核 P1-13）。
-import { readFile, writeFile, access } from 'node:fs/promises';
+import { readFile, writeFile, access, mkdir, chmod } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 const repoRoot = resolve(import.meta.dirname, '..');
@@ -29,51 +29,34 @@ for (const key of required) {
   }
 }
 
-let out = sample;
-const map = {
-  __CERT_PATH__: cfg.debug.certpath,
-  __KEY_ALIAS__: cfg.debug.keyAlias,
-  __KEY_PASSWORD__: cfg.debug.keyPassword,
-  __PROFILE_PATH__: cfg.debug.profile,
-  __SIGN_ALG__: cfg.debug.signAlg,
-  __STORE_FILE__: cfg.debug.storeFile,
-  __STORE_PASSWORD__: cfg.debug.storePassword
-};
-for (const [placeholder, value] of Object.entries(map)) {
-  out = out.split(placeholder).join(value);
-}
-
-if (cfg.release && cfg.release.certpath) {
-  const release = {
-    name: 'release',
-    type: 'HarmonyOS',
-    material: {
-      certpath: cfg.release.certpath,
-      keyAlias: cfg.release.keyAlias,
-      keyPassword: cfg.release.keyPassword,
-      profile: cfg.release.profile,
-      signAlg: cfg.release.signAlg ?? 'SHA256withECDSA',
-      storeFile: cfg.release.storeFile,
-      storePassword: cfg.release.storePassword
+// Product and build mode are independent: the market product must never select Debug.
+const out = JSON.parse(sample);
+function signing(name, material) {
+  for (const key of required) {
+    if (typeof material?.[key] !== 'string' || !material[key]) {
+      fail('缺少签名材料 ' + name + '.' + key);
     }
-  };
-  out = out.replace('/* __RELEASE_CONFIG__ */', ',\n' + JSON.stringify(release, null, 2).replace(/\n/g, '\n    '));
+  }
+  return { name, type: 'HarmonyOS', material: Object.fromEntries(required.map(k => [k, material[k]])) };
+}
+out.app.signingConfigs = [signing('deviceDebug', cfg.debug)];
+const development = out.app.products.find(p => p.name === 'development');
+const market = out.app.products.find(p => p.name === 'default');
+if (!development || !market) fail('缺少 default/development 双产品');
+development.signingConfig = 'deviceDebug';
+if (cfg.release?.certpath) {
+  out.app.signingConfigs.push(signing('marketRelease', cfg.release));
+  market.signingConfig = 'marketRelease';
 } else {
-  out = out.replace('/* __RELEASE_CONFIG__ */', '');
+  delete market.signingConfig;
+  console.log('setup-signing: Release Profile 待配置；default 不签名，禁止上传');
 }
-
-if (cfg.productSigning === 'release') {
-  if (!cfg.release || !cfg.release.certpath) {
-    fail('productSigning=release 但 signing.local.json 没有 release 材料');
-  }
-  out = out.replace('"signingConfig": "default"', '"signingConfig": "release"');
-}
-
-const unresolved = ['__CERT_PATH__', '__KEY_ALIAS__', '__KEY_PASSWORD__', '__PROFILE_PATH__', '__SIGN_ALG__', '__STORE_FILE__', '__STORE_PASSWORD__'];
-for (const placeholder of unresolved) {
-  if (out.includes(placeholder)) {
-    fail('仍有未替换的占位符 ' + placeholder + '，请检查 signing.local.json');
-  }
-}
-await writeFile(outputPath, out, 'utf8');
+// Keep the DevEco local signing file separate from the project product configuration.
+const signingDir = join(repoRoot, '.sign');
+await mkdir(signingDir, { recursive: true });
+const signingPath = join(signingDir, 'sign-config.json5');
+await writeFile(signingPath, JSON.stringify({ signingConfigs: out.app.signingConfigs }, null, 2) + '\n', { encoding: 'utf8', mode: 0o600 });
+await chmod(signingPath, 0o600);
+out.app.signingConfigs = [];
+await writeFile(outputPath, JSON.stringify(out, null, 2) + '\n', { encoding: 'utf8', mode: 0o600 });
 console.log('setup-signing: wrote ' + outputPath);
