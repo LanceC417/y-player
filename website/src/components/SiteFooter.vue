@@ -57,6 +57,7 @@ const facts = [
           <div class="ftr__col">
             <h3>说明</h3>
             <ul>
+              <li><a href="https://github.com/LanceC417/y-player">GitHub 源码 · Apache-2.0</a></li>
               <li v-for="fact in facts" :key="fact" class="ftr__plain">{{ fact }}</li>
             </ul>
           </div>
