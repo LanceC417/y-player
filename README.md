@@ -25,6 +25,8 @@ node scripts/check-appearance.mjs
 
 自研代码沿用两个模块清单声明的 [Apache-2.0](LICENSE)。再分发时请随附许可证，保留适用的版权与 [NOTICE](NOTICE) 声明，并注明文件修改。项目来源为 [LanceC417/y-player](https://github.com/LanceC417/y-player)。商标和第三方素材按原授权使用。
 
+学习、自用安装、协作 Fork 和推广原项目时可保留原标识。发布独立项目或应用时，请按许可证保留署名并注明代码来源。未经授权，不得将本项目的图标、Logo 或原创核心视觉用作自己的品牌。详见[品牌与署名说明](BRAND.md)及[视觉素材清单](ASSETS.md)。
+
 ## 代码导读
 
 | 需求 | 入口 |
